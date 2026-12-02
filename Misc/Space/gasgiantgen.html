@@ -2630,7 +2630,22 @@
           ssh = 0.5,
           ssw = 0,
           sLen = 0,
-          sHgt = 0;
+          sHgt = 0,
+          gt = 0;
+        // Equatorial hot spots and plumes: the two branches of a trapped Rossby wave (Showman and Dowling 2000, Choi 2013).
+        // It needs fast rotation, many bands (a narrow equatorial waveguide), an eastward jet that is not too wide (Saturn is too wide),
+        // and an ammonia deck that dry downwelling clears. The wave number follows the guide width, 11 on Jupiter.
+        let hq = 0;
+        if (!bdx && cls.c === "gas" && !cloudless && puff < 0.3)
+          hq =
+            { fast: 1, medium: 0.5, slow: 0, locked: 0 }[reg] *
+            sstep(8, 13, nbRaw) *
+            sstep(85, 110, Te) *
+            (1 - sstep(260, 330, Te)) *
+            (1 - sstep(1.4, 1.8, S));
+        if (hq < 0.3) hq = 0;
+        const hm = clamp(Math.round(0.55 * nbRaw), 6, 16),
+          hl = clamp(2.5 / nbRaw, 0.06, 0.2);
         if (sk === 1) {
           const act = clamp(d.pi / 50, 0, 1),
             feed = clamp(ov / 0.8, 0, 1.2),
@@ -2662,6 +2677,14 @@
           ssw = 1 - sstep(150, 260, Te);
           sLen = ((2 * sa) / Math.cos(scy)) * 57.2958;
           sHgt = 2 * sb * 57.2958;
+          // The tail is dark belt gas drawn out of the spot's northwest. It needs a banded flow that feeds the belt, convective storms that
+          // stir that corner (small-storm feed and internal heat) and thin haze (Simon 2014, Sanchez-Lavega 2018).
+          gt =
+            sstep(8, 12, nbRaw) *
+            sstep(0.2, 0.6, feed) *
+            sstep(0.1, 0.4, act) *
+            (1 - 0.7 * clamp(tau / 1.5, 0, 1));
+          if (gt < 0.25) gt = 0;
         }
         const skName = [
           "",
@@ -2711,6 +2734,14 @@
         if (sk && !cloudless) status += `\nStorm: ${skName} ${sLatTxt}.`;
         if (sk === 1 && !cloudless)
           status += ` Spot ${fmt(sLen)} by ${fmt(sHgt)} degrees, ${ssh < 0.25 ? "pale orange" : ssh < 0.5 ? "orange" : ssh < 0.75 ? "red-orange" : "deep red"}.`;
+        if (sk === 1 && !cloudless)
+          status += gt
+            ? ` A dark tail trails from the spot's northwest.`
+            : ` No tail: ${nbRaw < 10 ? "too few bands feed the belt" : feed < 0.5 ? "too few small storms stir the northwest" : act < 0.3 ? "too little internal heat for convection" : "haze mutes the belt"}.`;
+        if (hq)
+          status += `\nEquatorial Rossby wave: ${hm} hot spots with bright plumes between them.`;
+        else if (!bdx && cls.c === "gas" && !cloudless)
+          status += `\nNo equatorial hot spots: ${reg !== "fast" && reg !== "medium" ? "slow or locked rotation" : S >= 1.4 ? "equatorial jet too wide for a trapped wave" : Te < 85 || Te > 300 ? "no ammonia deck for the wave to clear" : puff >= 0.3 ? "haze hides the wave" : "too few bands to trap a wave"}.`;
         if (d.bd)
           status += `\nSelf-luminous, no host star. ${fmt(mjb)} Jupiter masses, radius ${fmt(d.pr / E.Rj)} Jupiter radii, age ${fmt(d.ae / GYR)} Gyr.`;
         if (bd && Te >= 1200 && Te < 1400)
@@ -2750,6 +2781,10 @@
           shg,
           scy,
           tsh,
+          hq,
+          hm,
+          hl,
+          gt,
           sa,
           sb,
           ssh,
@@ -2804,7 +2839,7 @@ precision highp float;
 uniform vec2 u_res; uniform float u_y0;
 uniform vec3 u_so,u_ho,u_cz,u_cb,u_ca,u_cs,u_cp,u_hz,u_em;
 uniform vec4 u_pol;
-uniform float u_te,u_cls,u_act,u_sk,u_pr,u_ht,u_emi,u_nb,u_con,u_nv,u_fs,u_bw,u_wind,u_tl,u_cl,u_hp,u_dt,u_ov,u_ci,u_hs,u_dr,u_hoff,u_sl,u_wc,u_wb,u_sea,u_sa,u_sb,u_ssh,u_ssw,u_shl,u_shi,u_shg,u_scy,u_tsh;
+uniform float u_te,u_cls,u_act,u_sk,u_pr,u_ht,u_emi,u_nb,u_con,u_nv,u_fs,u_bw,u_wind,u_tl,u_cl,u_hp,u_dt,u_ov,u_ci,u_hs,u_dr,u_hoff,u_sl,u_wc,u_wb,u_sea,u_sa,u_sb,u_ssh,u_ssw,u_shl,u_shi,u_shg,u_scy,u_tsh,u_hq,u_hm,u_hl,u_gt;
 out vec4 o;
 const float PI=3.14159265;
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
@@ -2956,6 +2991,7 @@ void main(){
       lon=atan(P.y,P.x);lat=hw*(PI*.5-length(P));q=vec2(lon,lat);pty=1.;
     }
   }
+  float gtw=(u_sk>.5&&u_sk<1.5)?mix(.35,1.,u_gt):1.;
   float vm=0.,vs=1.,vr=0.,vsz=0.,wake=0.,moat=0.,vsp=.5,vf=0.,vcl=0.,vrr=1.,varc=0.;
   vec2 eG=vec2(99.);
   float gcx=0.;
@@ -3013,15 +3049,15 @@ void main(){
       vcl=max(vcl,smoothstep(.9,1.3,rr)*smoothstep(1.9,1.35,rr)*(sg>0.?1.:-.5));
       moat=max(moat,exp(-pow((rr-1.15)/.12,2.)));
       vr=max(vr,exp(-pow(rr-1.3,2.)*6.));
-      wake=max(wake,exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.25*min(e.x,0.))*smoothstep(.9,1.3,rr));
+      wake=max(wake,exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.25*min(e.x,0.))*smoothstep(.9,1.3,rr)*gtw);
       q=vec2(cx+e2.x/cos(cy),cy+e2.y*ym);
       // Turbulent wake: the sample position is shaken downstream, giving ragged filaments
-      float wk=exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.18*min(e.x,0.))*smoothstep(.9,1.3,rr)*bigv;
+      float wk=exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.18*min(e.x,0.))*smoothstep(.9,1.3,rr)*bigv*gtw;
       q+=wk*.03*vec2(gn(vec3(q*34.,3.1)),gn(vec3(q*34.,8.2)));
       // Tail as a real flow feature: along a lane that leaves the storm's upper left, the sample is pulled
       // from the belt to the south, so dark belt material is drawn out into the zone as a tapering streak
       float exl=min(e.x,0.);
-      float lane=exp(-pow((e.y-(1.5+.06*min(-exl,9.)))/(.42+.07*min(-exl,9.)),2.))*smoothstep(.2,-1.2,e.x)*exp(.2*exl)*bigv*smoothstep(5.,8.,u_nb)*step(.5,u_sk)*step(u_sk,1.5);
+      float lane=exp(-pow((e.y-(1.5+.06*min(-exl,9.)))/(.42+.07*min(-exl,9.)),2.))*smoothstep(.2,-1.2,e.x)*exp(.2*exl)*bigv*u_gt;
       q.y-=lane*.02*ym;
       varc=max(varc,lane);
     }
@@ -3030,9 +3066,12 @@ void main(){
   float L=q.y;
   // Folded filamentary regions: patches of chaotic flow about 15000 km wide at mid latitudes (Juno, Galileo)
   float ffr=smoothstep(.1,.5,gn(vec3(p.x*2.4,L*5.,p.z*2.4)+21.))*smoothstep(.3,.45,abs(L))*(1.-smoothstep(.95,1.15,abs(L)))*step(u_cls,.5)*u_dt;
+  // Laminar zones against turbulent belts: belts (low band tone) stir strongly, zones flow in smooth sheets
+  float lk=u_cls<.5?1.:(u_cls<1.5?.35:.2);
+  float bl0=smoothstep(.1,-.5,bv(floor(L/PI*u_nb)))*(1.-smoothstep(.95,1.2,abs(L)));
   if(u_tl<.5&&u_cl<.5){
     float po0=smoothstep(.85,1.35,abs(L));
-    float am=(.25+.75*exp(-pow(sin(L*u_nb),2.)*3.))*(1.-po0)*u_dt*(.8+1.8*ffr);
+    float am=(.25+.75*exp(-pow(sin(L*u_nb),2.)*3.))*(1.-po0)*u_dt*(.8+1.8*ffr)*(1.+lk*(.7*bl0-.45*(1.-bl0)));
     p=adv(p,am);
     L=asin(clamp(p.y,-1.,1.));
   }
@@ -3102,12 +3141,16 @@ void main(){
     // Saturn's wide equatorial jet stretches the bands near the equator
     float Lt=(u_sk>2.5&&u_sk<3.5)?L-.4*L*exp(-L*L/.12):L;
     // Jupiter: an equatorially trapped Rossby wave of wavenumber 11 scallops the NEB southern edge near 7 N
-    float eqM=step(.5,u_sk)*step(u_sk,1.5);
-    float fw=eqM*.022*sin(11.*lon+u_so.z)*exp(-pow((L-.12)/.08,2.));
-    float t=Lt/PI*u_nb+u_tsh*exp(-pow((L-u_scy)/.45,2.))+wv+.45*gn(vec3(L*u_nb*.3+3.,2.,2.))*u_bw+fw*u_nb/PI;
+    float eqM=step(.5,u_hq);
+    float kq=u_hl/.125;
+    float fw=u_hq*.022*sin(u_hm*lon+u_so.z)*exp(-pow((L-.96*u_hl)/(.64*u_hl),2.));
+    float bnd0=exp(-pow(sin(Lt*u_nb),2.)*3.);
+    // Belt edges are ragged where the shear is strong
+    float rag=.05*lk*bnd0*gn(vec3(p.x*9.,Lt*u_nb*1.5,p.z*9.)+13.)*u_bw;
+    float t=Lt/PI*u_nb+rag+u_tsh*exp(-pow((L-u_scy)/.45,2.))+wv+.45*gn(vec3(L*u_nb*.3+3.,2.,2.))*u_bw+fw*u_nb/PI;
     float k=floor(t),f=fract(t);
     float hk=h33(vec3(k,41.,u_so.x*.2)).z;
-    float ed=smoothstep(0.,mix(.07,.3,hk),f);
+    float ed=smoothstep(0.,mix(.07,.3,hk)*(1.-.35*lk*u_bw),f);
     float B=mix(bv(k-1.),bv(k),ed);
     // Sub-bands inside belts and slow variation along longitude
     B+=.22*gn(vec3(3.7,t*2.3,5.))+.22*gn(vec3(p.x*1.6,L*u_nb*.25,p.z*1.6)+5.);
@@ -3118,7 +3161,10 @@ void main(){
     float fy=max(u_nb,3.)*.7;
     float fx=fy*mix(.3*u_fs,1.,po);
     float fl=mix(40.*u_fs,max(u_nb,3.)*4.,po);
-    float tm=mix(max(.3+.7*bnd,max(vm,max(vr*.6,max(wake,ffr*.9)))),.7,po);
+    float gm=step(u_cls,1.5)*step(.5,1.-u_cl)*(1.-capB);
+    float znt=smoothstep(.1,.7,B),blt=smoothstep(-.1,-.7,B);
+    float tm0=max((.3+.7*bnd)*clamp(1.+lk*(.6*blt-.5*znt)*gm,.3,1.5),max(vm,max(vr*.6,max(wake,ffr*.9))));
+    float tm=mix(tm0,.7,po);
     // Three levels of eddies bend the sample point, from large swirls to small curls
     vec3 pw=pr+flow(pr*vec3(1.,1.4,1.),3.)*.07*tm*(1.-po);
     pw+=flow(pw,14.)*.01*tm*(1.-po);
@@ -3146,7 +3192,7 @@ void main(){
       // Gas giants: zones are smooth with high ammonia cloud, belts are clearer and broken
       float gasM=step(u_cls,.5)*(1.-capB);
       float zn=smoothstep(.1,.7,B),bl=smoothstep(-.1,-.7,B);
-      c*=1.+(bl*.25-zn*.2)*gasM*(n*.55*(.5+.5*tm)+nf*.3*tm)*amp;
+      c*=1.+(bl*(.25+.2*lk)-zn*(.2+.1*lk))*gasM*(n*.55*(.5+.5*tm)+nf*.3*tm)*amp;
       float hole=smoothstep(.5,.8,fbm(vec3(pw.x*fl*.9,pw.y*fy*2.,pw.z*fl*.9)+w3+11.,4)+.2)*bl;
       c=mix(c,u_cb*.8,hole*.3*gasM*cb);
       float gr=fbm(vec3(pw.x*fx*14.,pw.y*fy*18.,pw.z*fx*14.)+w3,5);
@@ -3204,17 +3250,17 @@ void main(){
       c=mix(c,mix(u_ca,vec3(1.),.4),sk*lm*clamp((u_ci-.3)*1.4,0.,1.)*.8);
       // Jupiter equatorial hot spots (dark, cloud-free) and bright plumes between them
       if(eqM>.5){
-        float hu=lon*11./(2.*PI)+.12*gn(vec3(2.,2.,u_so.z));
-        float id=mod(floor(hu),11.);
+        float hu=lon*u_hm/(2.*PI)+.12*gn(vec3(2.,2.,u_so.z));
+        float id=mod(floor(hu),u_hm);
         vec3 hh3=h33(vec3(id,5.,u_so.z));
-        float dh=(fract(hu)-.5+.5*(hh3.x-.5))*(2.*PI/11.);
+        float dh=(fract(hu)-.5+.5*(hh3.x-.5))*(2.*PI/u_hm);
         float sz=.7+.7*hh3.y;
         float wz=(dh>0.?.065:.13)*sz;
         float ragged=clamp(.65+.7*gn(vec3(lon*22.,lat*70.,3.))+.35*gn(vec3(lon*60.,lat*160.,6.)),0.,1.3);
         // Taper to zero at the cell edge so neighbouring cells do not leave a seam
-        float hs=exp(-pow(dh/wz,2.)-pow((lat-.125-.01*hh3.z)/(.03*sz),2.))*ragged*(1.-smoothstep(.55,.9,abs(fract(hu)-.5)*2.));
-        float dp=(fract(hu+.5)-.5)*(2.*PI/11.);
-        float pl=exp(-pow(dp/.22,2.)-pow((lat-.085-.2*dp)/.03,2.))*(.5+.7*smoothstep(.1,.7,nf+.5))*(1.-smoothstep(.55,.9,abs(fract(hu+.5)-.5)*2.));
+        float hs=exp(-pow(dh/wz,2.)-pow((lat-u_hl-.01*kq*hh3.z)/(.03*kq*sz),2.))*ragged*(1.-smoothstep(.55,.9,abs(fract(hu)-.5)*2.))*u_hq;
+        float dp=(fract(hu+.5)-.5)*(2.*PI/u_hm);
+        float pl=exp(-pow(dp/.22,2.)-pow((lat-.68*u_hl-.2*dp)/(.03*kq),2.))*(.5+.7*smoothstep(.1,.7,nf+.5))*(1.-smoothstep(.55,.9,abs(fract(hu+.5)-.5)*2.))*u_hq;
         c=mix(c,vec3(1.,.97,.93),clamp(pl,0.,1.)*.85);
         c=mix(c,u_cb*.5*vec3(.88,.96,1.1),hs*.85);
       }
@@ -3276,7 +3322,7 @@ void main(){
         float fw=.2*(1.-.55*smoothstep(0.,9.,fs))*smoothstep(.15,.8,fs);
         float core=exp(-pow(fn/max(fw,.01),2.)),halo=exp(-pow(fn/max(fw*3.5,.01),2.))*.35;
         float along=smoothstep(.25,1.,fs)*exp(-fs*.09)*smoothstep(-.5,.2,gn(vec3(fs*2.1,7.,3.))+.3);
-        float fil=(core+halo)*along*smoothstep(5.,8.,u_nb)*step(.5,u_sk)*step(u_sk,1.5);
+        float fil=(core+halo)*along*u_gt;
         c=mix(c,c*vec3(.46,.38,.33),clamp(fil*.8,0.,.62)*st);
       }
       if(gdsK>.5&&eG.x<90.){
@@ -3561,6 +3607,10 @@ void main(){
           "shg",
           "scy",
           "tsh",
+          "hq",
+          "hm",
+          "hl",
+          "gt",
         ])
           U("u_" + k, pm[k]);
         for (let y0 = 0; y0 < H; y0 += th) {
