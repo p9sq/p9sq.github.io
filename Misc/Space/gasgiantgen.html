@@ -1753,11 +1753,18 @@
       const COLD = [
         // indexed by equilibrium temperature, methane absorption
         [
+          15,
+          [0.94, 0.96, 0.98],
+          [0.86, 0.9, 0.95],
+          [0.97, 0.98, 1],
+          [0.62, 0.7, 0.85],
+        ],
+        [
           30,
-          [0.3, 0.48, 0.8],
-          [0.22, 0.38, 0.72],
-          [0.62, 0.8, 0.95],
-          [0.1, 0.16, 0.45],
+          [0.8, 0.88, 0.95],
+          [0.68, 0.78, 0.9],
+          [0.9, 0.95, 0.99],
+          [0.4, 0.52, 0.75],
         ],
         [
           46,
@@ -2105,7 +2112,7 @@
       // Expected geometric albedo by temperature, tones shift away from it
       function refAlbedo(T) {
         return T < 250
-          ? 0.5
+          ? 0.5 + 0.25 * (1 - sstep(20, 40, T))
           : T < 500
             ? 0.5 - 0.2 * sstep(250, 500, T)
             : T < 1000
@@ -2234,12 +2241,40 @@
         const so = seedNums(seed),
           so0 = so[0];
         // Palette
+        // Stellar ultraviolet dose over the star's age, relative to the Sun at Earth. Saturated for tsat, then a t^-0.65 decay (Johnstone et al. 2021 FGK fits).
+        // Cool stars stay saturated longer. The tsat values for K and M stars are estimates.
+        let uvR = null;
+        if (!bd && d.sg && d.sl && d.pa && d.st) {
+          const ts =
+            d.st >= 5200
+              ? 0.1
+              : d.st >= 3700
+                ? 0.1 * Math.pow(10, (5200 - d.st) / 1500)
+                : d.st >= 3000
+                  ? 1 + (3 * (3700 - d.st)) / 700
+                  : 4;
+          const cum = (t, t0) =>
+            t > t0 ? t0 * (1 + (Math.pow(t / t0, 0.35) - 1) / 0.35) : t;
+          uvR =
+            ((d.sl / E.Ls / (d.pa / AU) ** 2) * cum(d.sg / 3.15576e16, ts)) /
+            cum(4.6, 0.1);
+        }
         let pal;
-        if (cloudless) pal = rowAt(RAYL, Te);
-        else {
+        if (cloudless) {
+          pal = rowAt(RAYL, Te);
+          // Below about 40 K methane is frozen deep. Clear H2 over a methane cloud gives a pale, nearly featureless disc (Fortney 2016)
+          const fw = 1 - sstep(20, 44, Te);
+          if (fw > 0) pal = pal.map((c, i) => mix3(c, rowAt(COLD, Te)[i], fw));
+        } else {
+          // The tan to turquoise change sits near 82 K. More methane absorbs more red light and moves it up. More ultraviolet makes more
+          // brown haze and moves it down. The shifts are small and stay inside 12 K, with Jupiter, Saturn and the ice giants unchanged.
+          const tc =
+            82.5 +
+            clamp(9 * (d.sz || 0), -8, 8) +
+            (uvR != null ? clamp(-4 * (Math.log10(uvR) + 2), -6, 6) : 0);
           const cold = rowAt(COLD, d.pt),
             warm = rowAt(WARM, Math.max(Te, 95)),
-            w = sstep(70, 95, Te);
+            w = sstep(tc - 12.5, tc + 12.5, Te);
           pal = cold.map((c, i) => mix3(c, warm[i], w));
         }
         // Between 350 and 550 K the palette moves from the cold giant look to the dark T dwarf look
@@ -2289,25 +2324,9 @@
             sch = { p: mixp, h: hz2 };
             // Photochemical hazes need ultraviolet. Cool stars give less, hot stars more. Isolated and unknown stars count as Sun-like.
             let uv = d.st ? sstep(3000, 6500, d.st) : 1;
-            // Age and orbit give the cumulative EUV dose. Saturated for tsat, then a t^-0.65 decay (Johnstone et al. 2021 FGK fits).
-            // Cool stars stay saturated longer. The tsat values for K and M stars are estimates.
-            if (d.sg && d.sl && d.pa && d.st) {
-              const ts =
-                d.st >= 5200
-                  ? 0.1
-                  : d.st >= 3700
-                    ? 0.1 * Math.pow(10, (5200 - d.st) / 1500)
-                    : d.st >= 3000
-                      ? 1 + (3 * (3700 - d.st)) / 700
-                      : 4;
-              const cum = (t, t0) =>
-                t > t0 ? t0 * (1 + (Math.pow(t / t0, 0.35) - 1) / 0.35) : t;
-              const R =
-                ((d.sl / E.Ls / (d.pa / AU) ** 2) *
-                  cum(d.sg / 3.15576e16, ts)) /
-                cum(4.6, 0.1);
-              uv = sstep(-2.5, 1.5, Math.log10(R));
-              uvTxt = `Stellar ultraviolet dose over the star's age: about ${+R.toPrecision(2)} times the Sun's dose at Earth.`;
+            if (uvR != null) {
+              uv = sstep(-2.5, 1.5, Math.log10(uvR));
+              uvTxt = `Stellar ultraviolet dose over the star's age: about ${+uvR.toPrecision(2)} times the Sun's dose at Earth.`;
             }
             str = clamp(
               (0.12 + 0.2 * uv) * clamp(1 + 0.15 * dK, 0.6, 1.5) + 0.25 * puff,
@@ -2385,6 +2404,8 @@
         tau *= 1 - sstep(1500, 1800, Te);
         if (cloudless) tau *= 0.5;
         tau = clamp(tau + 1.2 * puff, 0, 2.5);
+        // Below about 30 K methane has frozen out, so photochemical haze is sparse (Fortney 2016)
+        if (!bdx) tau *= 1 - 0.7 * (1 - sstep(20, 40, Te));
         tint = mix3(tint, [0.5, 0.34, 0.2], 0.7 * soot);
         if (sch) tint = mix3(tint, sch.h, (0.6 * str) / 0.75);
         if (bdx) {
