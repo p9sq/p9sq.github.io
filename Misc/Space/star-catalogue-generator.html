@@ -765,6 +765,16 @@
         return out;
       })();
 
+      // One decimal place, and a whole number when the decimal is zero, so
+      // M0.5 stays M0.5 and F0.0 becomes F0. Capped at 9.9 so rounding never
+      // reaches 10.
+      function subLabel(x) {
+        const v = Math.max(0, Math.min(9.9, Math.round(x * 10) / 10));
+        return Number.isInteger(v) ? String(v) : v.toFixed(1);
+      }
+
+      // Letter from the nearest table entry, subtype interpolated by
+      // temperature between the two entries of that letter around it.
       function teffToLabel(teff) {
         let best = teffSequence[0];
         let bestDiff = Math.abs(best.teff - teff);
@@ -775,10 +785,20 @@
             best = e;
           }
         }
-        return {
-          letter: best.letter,
-          subtype: Math.min(9, Math.round(best.subtype)),
-        };
+        const rows = classEntries[best.letter];
+        let sub = best.subtype;
+        for (let i = 0; i < rows.length - 1; i++) {
+          const lo = rows[i];
+          const hi = rows[i + 1];
+          if (lo.teff >= teff && hi.teff <= teff && lo.teff > hi.teff) {
+            sub =
+              lo.subtype +
+              ((lo.teff - teff) / (lo.teff - hi.teff)) *
+                (hi.subtype - lo.subtype);
+            break;
+          }
+        }
+        return { letter: best.letter, subtype: subLabel(sub) };
       }
 
       function bhac15Lookup(mass) {
@@ -846,8 +866,7 @@
       function generateMainSequenceStar(letter) {
         const star = randomStarOfClass(letter);
         const absMagV = calcMbol(star.l) - calcBCV(star.teff);
-        const subLabel = Math.min(9, Math.round(star.subtype));
-        const specClass = star.letter + subLabel + "V";
+        const specClass = star.letter + subLabel(star.subtype) + "V";
         return {
           specClass,
           massSol: star.m,
@@ -2401,6 +2420,7 @@
         }
         out.push(
           `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
+            `    MassSol         ${fmt(node.mass)}\n` +
             linkText(link) +
             "}\n",
         );
@@ -2451,6 +2471,8 @@
           rows: [],
           bary: [],
           sys: [],
+          jumbo: [],
+          ffps: [],
           counts: {
             single: 0,
             binary: 0,
@@ -2472,9 +2494,12 @@
         return rand(0.05, 10);
       }
 
-      function baryBlock(name, pos, distPc, age) {
+      // extra holds lines such as the combined mass. Space Engine reads a
+      // bare rogue-object barycenter as an O0V star of 180 solar masses.
+      function baryBlock(name, pos, distPc, age, extra) {
         return (
           `StarBarycenter "${name}"\n{\n` +
+          (extra || "") +
           `    RA      ${fmt(pos.ra)}\n` +
           `    Dec     ${fmt(pos.dec)}\n` +
           `    Dist    ${fmt(distPc)}\n` +
@@ -2533,15 +2558,32 @@
           if (Math.random() < o.jumboFrac) {
             const name = `${catName}${sep}JuMBO ${index}`;
             const tree = makeJumbo(age);
-            run.bary.push(baryBlock(name, pos, distPc, age));
-            run.sys.push(systemText(tree, name, name, age, true));
+            run.bary.push(
+              baryBlock(
+                name,
+                pos,
+                distPc,
+                age,
+                '    Class   "P"\n' +
+                  `    MassJup ${fmt(tree.mass / M_JUP_IN_MSUN)}\n`,
+              ),
+            );
+            run.jumbo.push(systemText(tree, name, name, age, true));
             run.counts.jumbo++;
           } else {
             const name = `${catName}${sep}FFP ${index}`;
             const mj = planetMassJup(1, 13);
             // the planet and its barycenter need different names
-            run.bary.push(baryBlock(name + " System", pos, distPc, age));
-            run.sys.push(
+            run.bary.push(
+              baryBlock(
+                name + " System",
+                pos,
+                distPc,
+                age,
+                '    Class   "P"\n' + `    MassJup ${fmt(mj)}\n`,
+              ),
+            );
+            run.ffps.push(
               planetBlock(
                 planetItem(mj, age),
                 name,
@@ -2569,7 +2611,15 @@
           const sys = makeStarSystem(star, age, o);
           if (sys) {
             const sysName = base + " System";
-            run.bary.push(baryBlock(sysName, pos, distPc, age));
+            run.bary.push(
+              baryBlock(
+                sysName,
+                pos,
+                distPc,
+                age,
+                `    MassSol ${fmt(sys.tree.mass)}\n`,
+              ),
+            );
             run.sys.push(systemText(sys.tree, base, sysName, age, false));
             run.counts[["", "", "binary", "triple", "quad"][sys.n]]++;
             if (sys.hasPlanet) run.counts.withPlanet++;
@@ -3142,9 +3192,23 @@
             path: `catalogs/stars/${safe} Barycenters.sc`,
             text: lastRun.bary.join("\n"),
           });
+        }
+        if (lastRun.sys.length) {
           files.push({
             path: `catalogs/planets/${safe} Systems.sc`,
             text: lastRun.sys.join("\n"),
+          });
+        }
+        if (lastRun.ffps.length) {
+          files.push({
+            path: `catalogs/planets/${safe} Rogue Planets.sc`,
+            text: lastRun.ffps.join("\n"),
+          });
+        }
+        if (lastRun.jumbo.length) {
+          files.push({
+            path: `catalogs/planets/${safe} JuMBOs.sc`,
+            text: lastRun.jumbo.join("\n"),
           });
         }
         return { safe, files };
