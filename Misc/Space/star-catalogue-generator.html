@@ -410,6 +410,14 @@
           />
           Add planetary-mass objects (JuMBOs and free-floating planets)
         </label>
+        <label class="mode-row">
+          <input
+            type="checkbox"
+            id="rings"
+            style="width: auto; margin-right: 8px"
+          />
+          Add procedural rings to some planetary-mass objects
+        </label>
         <div id="sysOptions" hidden>
           <div class="row">
             <div class="field">
@@ -440,8 +448,10 @@
             the preset value, or 2 percent without a preset. Number of stars
             counts systems and objects, so a binary counts once. Single stars
             stay in the CSV. Multi-star systems and planetary-mass objects go in
-            .sc files, with a StarBarycenter for each in the stars folder.
-            Giants, remnants and Wolf-Rayet stars stay single.
+            .sc files, with a StarBarycenter for each in the stars folder. Any
+            object can have companions, including giants and remnants. Brown
+            dwarfs and planetary-mass objects join some systems, like 2MASS
+            J0441+2301.
           </p>
         </div>
 
@@ -1314,6 +1324,7 @@
       // ============================================================
       const CLUSTER_PRESETS = {
         nursery: {
+          subFrac: 0.25,
           multScale: 1.2,
           ppShare: 0.08,
           jumboFrac: 0.25,
@@ -1342,6 +1353,7 @@
           },
         },
         birth: {
+          subFrac: 0.15,
           multScale: 1.2,
           ppShare: 0.05,
           jumboFrac: 0.2,
@@ -1370,6 +1382,7 @@
           },
         },
         ob: {
+          subFrac: 0.02,
           multScale: 1,
           ppShare: 0.01,
           jumboFrac: 0.15,
@@ -1398,6 +1411,7 @@
           },
         },
         open: {
+          subFrac: 0.04,
           multScale: 0.9,
           ppShare: 0.01,
           jumboFrac: 0.05,
@@ -1426,6 +1440,7 @@
           },
         },
         moving: {
+          subFrac: 0.06,
           multScale: 1,
           ppShare: 0.01,
           jumboFrac: 0.1,
@@ -2060,37 +2075,113 @@
         return rand(0, Math.min(eMax, 0.9));
       }
 
-      // Builds the whole stellar system for a primary star. Returns null
-      // for a single star.
-      function makeStarSystem(primary, ageGyr, scale) {
-        const m1 = primary.massSol;
-        const n = pickStarCount(m1, scale);
+      // Progenitor mass in solar masses, which sets how likely a star is
+      // to have companions. Remnants are mapped back through the
+      // initial-final mass relation (Cummings 2018, roughly).
+      function progenitorMass(star) {
+        switch (star.kind) {
+          case "WD":
+            return clamp((star.massSol - 0.394) / 0.109, 0.8, 8);
+          case "NS":
+            return 12;
+          case "BH":
+            return 25;
+          default:
+            return star.massSol;
+        }
+      }
+
+      const EVOLVED = new Set(["GIANT", "WD", "NS", "BH", "WR"]);
+      const EVOLVED_MAKERS = {
+        GIANT: generateGiant,
+        WD: generateWhiteDwarf,
+      };
+
+      // Planet radius in km. Young giants are puffed up and shrink to about
+      // a Jupiter radius over a few hundred Myr.
+      function radiusKmOf(massJup, ageGyr) {
+        const myr = Math.max(0.1, ageGyr * 1000);
+        return Math.round(
+          M_JUP_KM_R * (1 + 0.6 / (1 + myr / 30)) * Math.pow(massJup, -0.04),
+        );
+      }
+
+      function planetItem(mj, ageGyr) {
+        return {
+          mass: mj * M_JUP_IN_MSUN,
+          mj,
+          planet: true,
+          rkm: radiusKmOf(mj, ageGyr),
+        };
+      }
+
+      // A brown dwarf or planetary-mass companion, in the style of 2MASS
+      // J0441+2301, where a low-mass star, two brown dwarfs and a
+      // planetary-mass object share one hierarchy.
+      function substellarItem(ageGyr) {
+        if (Math.random() < 0.55) {
+          const mj = rand(13, 75);
+          return {
+            mass: mj * M_JUP_IN_MSUN,
+            star: generateBrownDwarf(mj, ageGyr),
+          };
+        }
+        return planetItem(rand(3, 13), ageGyr);
+      }
+
+      const leafRadius = (l) => (l.planet ? l.rkm / R_SUN_KM : l.star.radSol);
+
+      // Builds the whole system for a primary object. Returns null for a
+      // single one. Any primary can have companions, evolved stars
+      // included, and any companion can be a star, brown dwarf, or
+      // planetary-mass object.
+      function makeStarSystem(primary, ageGyr, o) {
+        const m1 = progenitorMass(primary);
+        const evolved = EVOLVED.has(primary.kind);
+        const n = pickStarCount(m1, o.multScale);
         if (n === 1) return null;
         const rootA = pickRootSep(m1);
-        const items = [{ mass: m1, star: primary }];
+        const subShare = o.subFrac * (m1 < 0.8 ? 1 : 0.3);
+        const items = [{ mass: primary.massSol, star: primary }];
         for (let i = 1; i < n; i++) {
-          const mass = Math.max(0.0125, m1 * pickQ(m1, rootA));
-          items.push({ mass, star: companionStar(mass, ageGyr) });
+          if (Math.random() < subShare) {
+            items.push(substellarItem(ageGyr));
+            continue;
+          }
+          // an evolved pair, such as two white dwarfs
+          if (EVOLVED_MAKERS[primary.kind] && Math.random() < 0.2) {
+            const s = EVOLVED_MAKERS[primary.kind]();
+            items.push({ mass: s.massSol, star: s });
+            continue;
+          }
+          // companions of evolved stars stay clearly lighter, so they are
+          // still on the main sequence at that age
+          const q = Math.min(pickQ(m1, rootA), evolved ? 0.8 : 1);
+          const mass = Math.max(0.0125, m1 * q);
+          const s = companionStar(mass, ageGyr);
+          items.push({ mass: s.massSol, star: s });
         }
         items.sort((x, y) => y.mass - x.mass);
-        // star masses may have been rounded by the table, keep the tree in
-        // step with the star objects
-        for (const it of items) it.mass = it.star.massSol;
         const tree = splitTree(items);
+        const hasPlanet = items.some((it) => it.planet);
         layoutTree(tree, {
           rootA,
           ratio: [0.6, 2],
           minA: (node) =>
             2.5 *
             R_SUN_AU *
-            leavesOf(node).reduce((s, l) => s + l.star.radSol, 0),
+            leavesOf(node).reduce((s, l) => s + leafRadius(l), 0),
           ecc: starEcc,
         });
         orientTree(tree, null);
-        return { tree, n };
+        return { tree, n, hasPlanet, ageGyr };
       }
 
-      const specForSc = (c) => c.replace(/^([OBAFGKM]\d(?:\.\d)?)V$/, "$1 V");
+      const specForSc = (c) =>
+        c.replace(
+          /^([OBAFGKM]\d(?:\.\d)?)(V|IV|I{1,3}[ab]?|I{1,3}-?[ab]?)$/,
+          "$1 $2",
+        );
 
       function binaryOrbitText(node) {
         return (
@@ -2099,130 +2190,6 @@
           `        Eccentricity    ${fmt(node.e)}\n` +
           `        Inclination     ${fmt(node.inc)}\n` +
           "    }\n"
-        );
-      }
-
-      function starBlock(star, name, parent, orbitNode, tight) {
-        const l = calcLuminosity(star.teffK, star.radSol);
-        const lumV = Math.pow(10, 0.4 * (4.83 - star.absMagV));
-        return (
-          `Star "${name}"\n{\n` +
-          `    ParentBody      "${parent}"\n` +
-          `    Class           "${specForSc(star.specClass)}"\n` +
-          `    Luminosity      ${fmt(lumV)}\n` +
-          `    LumBol          ${fmt(l)}\n` +
-          `    MassSol         ${fmt(star.massSol)}\n` +
-          `    RadSol          ${fmt(star.radSol)}\n` +
-          `    Teff            ${Math.round(star.teffK)}\n` +
-          (tight ? "    TidalLocked     true\n" : "") +
-          (orbitNode ? binaryOrbitText(orbitNode) : "") +
-          "}\n"
-        );
-      }
-
-      // Writes a stellar tree. The pair's BinaryOrbit goes on its first
-      // (heavier) member, as in Space Engine's own multi-star files.
-      function emitStarTree(node, name, parent, orbitNode, out, tight) {
-        if (node.leaf) {
-          out.push(starBlock(node.leaf.star, name, parent, orbitNode, tight));
-          return;
-        }
-        out.push(
-          `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
-            (orbitNode ? binaryOrbitText(orbitNode) : "") +
-            "}\n",
-        );
-        emitKids(node, name, out, (n) => n + "");
-      }
-
-      function emitKids(node, name, out) {
-        const tight = node.P * 365.25 < 10 && node.kids.every((k) => k.leaf);
-        emitStarTree(node.kids[0], name + "A", name, node, out, tight);
-        emitStarTree(node.kids[1], name + "B", name, null, out, tight);
-      }
-
-      // The root has no block of its own. Its parent is the StarBarycenter
-      // and its members are named "<name> A" and "<name> B".
-      function starSystemText(tree, name, sysName) {
-        const out = [];
-        const tight = tree.P * 365.25 < 10 && tree.kids.every((k) => k.leaf);
-        emitStarTree(tree.kids[0], name + " A", sysName, tree, out, tight);
-        emitStarTree(tree.kids[1], name + " B", sysName, null, out, tight);
-        return out.join("\n");
-      }
-
-      // ------------------------------------------------------------
-      // Planetary-mass objects. Space Engine's BinaryOrbit only works on
-      // stars, so a planet pair gets an Orbit block per member around a
-      // shared barycenter. Each body sits on the opposite side at a
-      // distance in inverse proportion to its mass, and both get the same
-      // period from Kepler's third law on the pair's total mass.
-      // ------------------------------------------------------------
-      function solvePair(a, mX, mY, e) {
-        const total = mX + mY;
-        return {
-          aX: (a * mY) / total,
-          aY: (a * mX) / total,
-          period: Math.sqrt((a * a * a) / total),
-          e,
-        };
-      }
-
-      // Powers-law mass draw between lo and hi in Jupiter masses, dN/dM
-      // proportional to M^-0.6 (Pearson and McCaughrean 2023 for JuMBOs).
-      function planetMassJup(lo, hi) {
-        const p = 0.4;
-        const u = Math.random();
-        return Math.pow(
-          Math.pow(lo, p) + u * (Math.pow(hi, p) - Math.pow(lo, p)),
-          1 / p,
-        );
-      }
-
-      // Internal heat in kelvin, fitted to the JuMBO values in Space Engine's
-      // own catalogue (about 1280 K for a Jupiter mass at 1 Myr) and to
-      // WISE 0855 (about 285 K for a few Jupiter masses at several Gyr).
-      function heatK(massJup, ageGyr) {
-        const myr = Math.max(0.1, ageGyr * 1000);
-        return Math.round(
-          clamp(
-            1280 * Math.pow(massJup, 0.3) * Math.pow(myr, -0.233),
-            30,
-            2800,
-          ),
-        );
-      }
-
-      function makeJumbo() {
-        const n = Math.random() < 0.8 ? 2 : Math.random() < 0.75 ? 3 : 4;
-        const first = planetMassJup(0.7, 13);
-        const items = [{ mass: first * M_JUP_IN_MSUN, mj: first }];
-        for (let i = 1; i < n; i++) {
-          const mj = Math.max(0.7, first * rand(0.5, 1));
-          items.push({ mass: mj * M_JUP_IN_MSUN, mj });
-        }
-        items.sort((x, y) => y.mass - x.mass);
-        const tree = splitTree(items.map((it) => ({ ...it, planet: true })));
-        layoutTree(tree, {
-          rootA: Math.pow(10, rand(Math.log10(28), Math.log10(384))),
-          ratio: [0.5, 0.9],
-          minA: () => 5,
-          ecc: () => rand(0, 0.6),
-        });
-        orientTree(tree, null);
-        return tree;
-      }
-
-      function planetBlock(item, name, parent, orb, ageGyr) {
-        return (
-          `Planet "${name}"\n{\n` +
-          `    ParentBody          "${parent}"\n` +
-          '    Class               "Jupiter"\n' +
-          `    MassSol             ${fmt(item.mass)}\n` +
-          `    EndogenousHeating   ${heatK(item.mj, ageGyr)}\n` +
-          `    Age                 ${fmt(ageGyr)}\n` +
-          (orb ? orbitText(orb) : "") +
-          "}\n"
         );
       }
 
@@ -2240,18 +2207,168 @@
         );
       }
 
-      // orb is this body's own orbit around its parent barycenter.
-      function emitPlanetTree(node, name, parent, orb, ageGyr, out) {
-        if (node.leaf) {
-          out.push(planetBlock(node.leaf, name, parent, orb, ageGyr));
-          return;
-        }
-        out.push(
-          `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
-            (orb ? orbitText(orb) : "") +
-            "}\n",
+      const linkText = (link) =>
+        !link
+          ? ""
+          : link.kind === "binary"
+            ? binaryOrbitText(link.node)
+            : orbitText(link.orb);
+
+      function starBlock(star, name, parent, link, tight) {
+        // black holes have no temperature and give no light
+        const dark = star.teffK === null;
+        const l = dark ? 0 : calcLuminosity(star.teffK, star.radSol);
+        const lumV =
+          dark || star.absMagV === null
+            ? 0
+            : Math.pow(10, 0.4 * (4.83 - star.absMagV));
+        return (
+          `Star "${name}"\n{\n` +
+          `    ParentBody      "${parent}"\n` +
+          `    Class           "${specForSc(star.specClass)}"\n` +
+          `    Luminosity      ${fmt(lumV)}\n` +
+          `    LumBol          ${fmt(l)}\n` +
+          `    MassSol         ${fmt(star.massSol)}\n` +
+          `    RadSol          ${fmt(star.radSol)}\n` +
+          (dark ? "" : `    Teff            ${Math.round(star.teffK)}\n`) +
+          (tight ? "    TidalLocked     true\n" : "") +
+          linkText(link) +
+          "}\n"
         );
-        emitPlanetKids(node, name, ageGyr, out);
+      }
+
+      // ------------------------------------------------------------
+      // Planetary-mass objects. Space Engine's BinaryOrbit only works on
+      // stars, so any pair that holds a planet gets an Orbit block per
+      // member around a shared barycenter. Each body sits on the opposite
+      // side at a distance in inverse proportion to its mass, and both get
+      // the same period from Kepler's third law on the pair's total mass.
+      // ------------------------------------------------------------
+      function solvePair(a, mX, mY, e) {
+        const total = mX + mY;
+        return {
+          aX: (a * mY) / total,
+          aY: (a * mX) / total,
+          period: Math.sqrt((a * a * a) / total),
+          e,
+        };
+      }
+
+      // Power-law mass draw between lo and hi in Jupiter masses, dN/dM
+      // proportional to M^-0.6 (Pearson and McCaughrean 2023 for JuMBOs).
+      function planetMassJup(lo, hi) {
+        const p = 0.4;
+        const u = Math.random();
+        return Math.pow(
+          Math.pow(lo, p) + u * (Math.pow(hi, p) - Math.pow(lo, p)),
+          1 / p,
+        );
+      }
+
+      // Internal heat in kelvin, fitted to the JuMBO values in Space
+      // Engine's own catalogue (about 1280 K for a Jupiter mass at 1 Myr)
+      // and to WISE 0855 (about 285 K for a few Jupiter masses at several
+      // Gyr).
+      function heatK(massJup, ageGyr) {
+        const myr = Math.max(0.1, ageGyr * 1000);
+        return Math.round(
+          clamp(
+            1280 * Math.pow(massJup, 0.3) * Math.pow(myr, -0.233),
+            30,
+            2800,
+          ),
+        );
+      }
+
+      function makeJumbo(ageGyr) {
+        const n = Math.random() < 0.8 ? 2 : Math.random() < 0.75 ? 3 : 4;
+        const first = planetMassJup(0.7, 13);
+        const items = [planetItem(first, ageGyr)];
+        for (let i = 1; i < n; i++)
+          items.push(planetItem(Math.max(0.7, first * rand(0.5, 1)), ageGyr));
+        items.sort((x, y) => y.mass - x.mass);
+        const tree = splitTree(items);
+        layoutTree(tree, {
+          rootA: Math.pow(10, rand(Math.log10(28), Math.log10(384))),
+          ratio: [0.5, 0.9],
+          minA: () => 5,
+          ecc: () => rand(0, 0.6),
+        });
+        orientTree(tree, null);
+        return tree;
+      }
+
+      // Procedural rings, with the same fields Space Engine writes for a
+      // procedural ring system. Radii scale with the planet's radius.
+      const sig3 = (n) => String(Number(Number(n).toPrecision(3)));
+
+      function ringsText(rkm) {
+        const inner = rkm * rand(1.3, 1.9);
+        const outer = Math.max(inner * 1.5, rkm * rand(2.5, 6.5));
+        const edge = inner + (outer - inner) * rand(0.15, 0.5);
+        const mean = inner + (edge - inner) * rand(0.2, 0.6);
+        const dens = rand(0.5, 1);
+        const j = (v, s) => sig3(clamp(v + rand(-s, s), 0, 1));
+        const lines = [
+          ["InnerRadius", inner],
+          ["OuterRadius", outer],
+          ["EdgeRadius", edge],
+          ["MeanRadius", mean],
+          ["Thickness", rand(0.3, 1)],
+          ["RocksMaxSize", rand(0.01, 0.04)],
+          ["RocksSpacing", 1],
+          ["DustDrawDist", rand(1000, 3000)],
+          ["ChartRadius", edge],
+          ["RotationPeriod", rand(1, 4)],
+          ["Brightness", 1],
+          ["FrontBright", rand(1.5, 3.5)],
+          ["BackBright", rand(3, 5.5)],
+          ["Density", dens],
+          ["Opacity", dens],
+          ["SelfShadow", dens],
+          ["PlanetShadow", dens],
+          ["Hapke", 1],
+          ["SpotBright", 1],
+          ["SpotWidth", 0.02],
+          ["SpotBrightCB", 0],
+          ["SpotWidthCB", 0.001],
+          ["frequency", rand(4, 9)],
+          ["densityScale", rand(1, 2)],
+          ["densityOffset", rand(-0.5, -0.2)],
+          ["densityPower", rand(0.9, 1.2)],
+          ["colorContrast", rand(0.05, 0.2)],
+        ];
+        const body = lines
+          .map(([k, v]) => `        ${k.padEnd(16)}${sig3(v)}\n`)
+          .join("");
+        return (
+          "    Rings\n    {\n" +
+          body +
+          `        FrontColor      (${j(0.7, 0.05)} ${j(0.7, 0.05)} ${j(0.7, 0.05)})\n` +
+          `        BackThickColor  (${j(0.8, 0.1)} ${j(0.6, 0.1)} ${j(0.4, 0.1)})\n` +
+          `        BackIceColor    (${j(0.3, 0.1)} ${j(0.7, 0.1)} ${j(1, 0.05)})\n` +
+          `        BackDustColor   (${j(1, 0.03)} ${j(0.98, 0.03)} ${j(0.88, 0.05)})\n` +
+          "    }\n"
+        );
+      }
+
+      function planetBlock(item, name, parent, link, ageGyr) {
+        const o = run.opts;
+        const ringOdds = ageGyr < 0.01 ? 0.3 : 0.1;
+        const rings = o.rings && Math.random() < ringOdds;
+        if (rings) run.counts.ringed++;
+        return (
+          `Planet "${name}"\n{\n` +
+          `    ParentBody          "${parent}"\n` +
+          '    Class               "Jupiter"\n' +
+          `    MassJup             ${fmt(item.mj)}\n` +
+          `    Radius              ${item.rkm}\n` +
+          `    EndogenousHeating   ${heatK(item.mj, ageGyr)}\n` +
+          `    Age                 ${fmt(ageGyr)}\n` +
+          linkText(link) +
+          (rings ? ringsText(item.rkm) : "") +
+          "}\n"
+        );
       }
 
       function pairOrbits(node) {
@@ -2269,17 +2386,57 @@
         ];
       }
 
-      function emitPlanetKids(node, name, ageGyr, out) {
-        const [ox, oy] = pairOrbits(node);
-        emitPlanetTree(node.kids[0], name + "A", name, ox, ageGyr, out);
-        emitPlanetTree(node.kids[1], name + "B", name, oy, ageGyr, out);
+      // Writes one tree. A pair with a planet in it, or a tree made only of
+      // planets, uses Orbit blocks on both members. Any other pair puts a
+      // BinaryOrbit on its first (heavier) member, as in Space Engine's own
+      // multi-star files.
+      function emitTree(node, name, parent, link, ctx, out) {
+        if (node.leaf) {
+          out.push(
+            node.leaf.planet
+              ? planetBlock(node.leaf, name, parent, link, ctx.age)
+              : starBlock(node.leaf.star, name, parent, link, ctx.tight),
+          );
+          return;
+        }
+        out.push(
+          `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
+            linkText(link) +
+            "}\n",
+        );
+        emitKids(node, name + "A", name + "B", name, ctx, out);
       }
 
-      function planetSystemText(tree, name, sysName, ageGyr) {
+      function emitKids(node, nameA, nameB, parent, ctx, out) {
+        const pair =
+          ctx.planetOnly || node.kids.some((k) => k.leaf && k.leaf.planet);
+        const tight = node.P * 365.25 < 10 && node.kids.every((k) => k.leaf);
+        const sub = { ...ctx, tight };
+        let linkA;
+        let linkB = null;
+        if (pair) {
+          const [ox, oy] = pairOrbits(node);
+          linkA = { kind: "orbit", orb: ox };
+          linkB = { kind: "orbit", orb: oy };
+        } else {
+          linkA = { kind: "binary", node };
+        }
+        emitTree(node.kids[0], nameA, parent, linkA, sub, out);
+        emitTree(node.kids[1], nameB, parent, linkB, sub, out);
+      }
+
+      // The root has no block of its own. Its parent is the StarBarycenter
+      // and its members are named "<name> A" and "<name> B".
+      function systemText(tree, name, sysName, ageGyr, planetOnly) {
         const out = [];
-        const [ox, oy] = pairOrbits(tree);
-        emitPlanetTree(tree.kids[0], name + " A", sysName, ox, ageGyr, out);
-        emitPlanetTree(tree.kids[1], name + " B", sysName, oy, ageGyr, out);
+        emitKids(
+          tree,
+          name + " A",
+          name + " B",
+          sysName,
+          { age: ageGyr, planetOnly },
+          out,
+        );
         return out.join("\n");
       }
 
@@ -2301,6 +2458,8 @@
             quad: 0,
             jumbo: 0,
             ffp: 0,
+            withPlanet: 0,
+            ringed: 0,
           },
         };
       }
@@ -2343,8 +2502,6 @@
         ].join(",");
       }
 
-      const MULTI_KINDS = new Set(["O", "B", "A", "F", "G", "K", "M", "BD"]);
-
       function buildEntry(
         index,
         catName,
@@ -2375,9 +2532,9 @@
           const age = pickAge(o);
           if (Math.random() < o.jumboFrac) {
             const name = `${catName}${sep}JuMBO ${index}`;
-            const tree = makeJumbo();
+            const tree = makeJumbo(age);
             run.bary.push(baryBlock(name, pos, distPc, age));
-            run.sys.push(planetSystemText(tree, name, name, age));
+            run.sys.push(systemText(tree, name, name, age, true));
             run.counts.jumbo++;
           } else {
             const name = `${catName}${sep}FFP ${index}`;
@@ -2386,7 +2543,7 @@
             run.bary.push(baryBlock(name + " System", pos, distPc, age));
             run.sys.push(
               planetBlock(
-                { mass: mj * M_JUP_IN_MSUN, mj },
+                planetItem(mj, age),
                 name,
                 name + " System",
                 null,
@@ -2398,19 +2555,24 @@
           return;
         }
 
-        if (o.multi && MULTI_KINDS.has(star.kind)) {
+        if (o.multi) {
+          const evolved = EVOLVED.has(star.kind);
           let age = pickAge(o);
-          // a field star cannot be older than its own main-sequence life
-          if (o.age === null && star.kind !== "BD")
+          if (o.age === null && !evolved && star.kind !== "BD")
+            // a field star cannot be older than its own main-sequence life
             age = Math.min(age, 0.9 * msLifetimeGyr(star.massSol));
+          if (o.age === null && o.runAge === null && evolved)
+            // an evolved star is older than the life it has already used up
+            age = msLifetimeGyr(progenitorMass(star)) * rand(1.05, 1.3);
           if (star.kind === "BD")
             star = generateBrownDwarf(star.massSol / M_JUP_IN_MSUN, age);
-          const sys = makeStarSystem(star, age, o.multScale);
+          const sys = makeStarSystem(star, age, o);
           if (sys) {
             const sysName = base + " System";
             run.bary.push(baryBlock(sysName, pos, distPc, age));
-            run.sys.push(starSystemText(sys.tree, base, sysName));
+            run.sys.push(systemText(sys.tree, base, sysName, age, false));
             run.counts[["", "", "binary", "triple", "quad"][sys.n]]++;
+            if (sys.hasPlanet) run.counts.withPlanet++;
             return;
           }
         }
@@ -2891,6 +3053,8 @@
               : clamp(parseFloat(shareRaw), 0, 100) / 100,
           jumboFrac: pre ? pre.jumboFrac : 0.15,
           multScale: pre ? pre.multScale : 1,
+          subFrac: pre ? pre.subFrac : 0.06,
+          rings: document.querySelector("#rings").checked,
         });
         let done = 0;
 
@@ -2960,6 +3124,7 @@
         const lines = [
           `Done. Generated ${sorted.length} systems and objects.`,
           `Single stars: ${c.single}. Binaries: ${c.binary}. Triples: ${c.triple}. Quadruples: ${c.quad}. JuMBO systems: ${c.jumbo}. Free-floating planets: ${c.ffp}.`,
+          `Systems with a planetary-mass member: ${c.withPlanet}. Planetary-mass objects with rings: ${c.ringed}.`,
           `Center: ${fmtNum(center.baseLy, 1)} ly (${fmtNum(center.baseLy / LY_PER_PC, 3)} pc) from the Sun, RA ${center.baseRA} h, Dec ${center.baseDec} deg.`,
           `Distance from the center: nearest ${fmtNum(near, 1)} ly, median ${fmtNum(mid, 1)} ly, farthest ${fmtNum(far, 1)} ly (${fmtNum(near / LY_PER_PC, 2)} pc, ${fmtNum(mid / LY_PER_PC, 2)} pc, ${fmtNum(far / LY_PER_PC, 2)} pc).`,
         ];
