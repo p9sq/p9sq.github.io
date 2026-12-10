@@ -226,11 +226,11 @@
     <main>
       <h1>Star Catalogue Generator</h1>
       <p class="lede">
-        Builds a Space Engine CSV star catalogue. Covers main sequence dwarfs,
-        giants and supergiants, Wolf-Rayet stars, white dwarfs, neutron stars,
-        black holes, and brown dwarfs, all with mass, radius, and temperature
-        tied together by the same physical models, age included where age
-        changes the numbers.
+        Builds a Space Engine star catalogue as a .pak. Covers main sequence
+        dwarfs, giants and supergiants, Wolf-Rayet stars, white dwarfs, neutron
+        stars, black holes, and brown dwarfs, all with mass, radius, and
+        temperature tied together by the same physical models, age included
+        where age changes the numbers.
       </p>
 
       <form id="genForm">
@@ -394,6 +394,57 @@
           each other too.
         </p>
 
+        <label class="mode-row">
+          <input
+            type="checkbox"
+            id="multiStars"
+            style="width: auto; margin-right: 8px"
+          />
+          Generate multi-star systems (binaries, triples, quadruples)
+        </label>
+        <label class="mode-row">
+          <input
+            type="checkbox"
+            id="planetary"
+            style="width: auto; margin-right: 8px"
+          />
+          Add planetary-mass objects (JuMBOs and free-floating planets)
+        </label>
+        <div id="sysOptions" hidden>
+          <div class="row">
+            <div class="field">
+              <label for="sysAge">System age (Gyr)</label>
+              <input
+                type="number"
+                id="sysAge"
+                min="0"
+                step="any"
+                placeholder="automatic"
+              />
+            </div>
+            <div class="field">
+              <label for="ppShare">Planetary-mass share (%)</label>
+              <input
+                type="number"
+                id="ppShare"
+                min="0"
+                max="100"
+                step="any"
+                placeholder="automatic"
+              />
+            </div>
+          </div>
+          <p class="hint">
+            Blank age picks one for you. A cluster preset uses one age for the
+            whole run, other mixes give each system its own. Blank share uses
+            the preset value, or 2 percent without a preset. Number of stars
+            counts systems and objects, so a binary counts once. Single stars
+            stay in the CSV. Multi-star systems and planetary-mass objects go in
+            .sc files, with a StarBarycenter for each in the stars folder.
+            Giants, remnants and Wolf-Rayet stars stay single.
+          </p>
+        </div>
+
         <button type="button" id="openSettingsBtn" class="secondary">
           Star type settings
         </button>
@@ -409,7 +460,7 @@
 
       <section id="resultSection" hidden>
         <p id="doneMsg"></p>
-        <button type="button" id="downloadBtn">Download CSV</button>
+        <button type="button" id="downloadBtn">Download catalogue</button>
       </section>
     </main>
 
@@ -431,6 +482,10 @@
       <div id="customSliders" hidden></div>
 
       <h3>Cluster presets</h3>
+      <label class="mode-row"
+        ><input type="radio" name="mixMode" value="nursery" /> Stellar
+        nursery</label
+      >
       <label class="mode-row"
         ><input type="radio" name="mixMode" value="birth" /> Birth
         cluster</label
@@ -1185,9 +1240,9 @@
         );
       }
 
-      function generateBrownDwarf() {
-        const massJup = 13 + Math.random() * (80 - 13);
-        const ageGyr = randomLogUniform(0.001, 10);
+      function generateBrownDwarf(massIn, ageIn) {
+        const massJup = massIn ?? 13 + Math.random() * (80 - 13);
+        const ageGyr = ageIn ?? randomLogUniform(0.001, 10);
         const l = bdLuminosity(massJup, ageGyr);
         const r = bdRadiusRsun(massJup, ageGyr);
         const teff = bdTeff(massJup, ageGyr);
@@ -1258,7 +1313,39 @@
       // above a true IMF so a small catalogue still gets a few.
       // ============================================================
       const CLUSTER_PRESETS = {
+        nursery: {
+          multScale: 1.2,
+          ppShare: 0.08,
+          jumboFrac: 0.25,
+          ageMyr: [1, 3],
+          label: "Stellar nursery",
+          note: "An Orion Nebula style nursery, 1 to 3 million years old. Compact and elongated with a packed core. Mostly M dwarfs and brown dwarfs, a few massive stars, and a larger share of planetary-mass objects such as JuMBOs.",
+          pack: true,
+          looseness: 15,
+          minLy: 0.01,
+          maxLy: 15,
+          shape: { mid: [0.6, 0.8], thin: [0.55, 0.7] },
+          weights: {
+            O: 0.2,
+            B: 1.5,
+            A: 2,
+            F: 3.5,
+            G: 6,
+            K: 11,
+            M: 55,
+            GIANT: 0,
+            WD: 0,
+            NS: 0,
+            BH: 0,
+            WR: 0,
+            BD: 18,
+          },
+        },
         birth: {
+          multScale: 1.2,
+          ppShare: 0.05,
+          jumboFrac: 0.2,
+          ageMyr: [1, 10],
           label: "Birth cluster",
           note: "Young and compact, a few million years old. Every mass from brown dwarfs to O stars, no giants or remnants yet. Clumpy with a packed core.",
           pack: true,
@@ -1283,6 +1370,10 @@
           },
         },
         ob: {
+          multScale: 1,
+          ppShare: 0.01,
+          jumboFrac: 0.15,
+          ageMyr: [3, 20],
           label: "OB association",
           note: "Massive members of a young association. Mostly B stars with a large share of O stars, a few A stars and Wolf-Rayet stars, and very few low-mass stars. Loose and stretched, with many sub-groups.",
           pack: true,
@@ -1307,6 +1398,10 @@
           },
         },
         open: {
+          multScale: 0.9,
+          ppShare: 0.01,
+          jumboFrac: 0.05,
+          ageMyr: [100, 1000],
           label: "Open cluster",
           note: "Hundreds of millions of years old. The O stars are gone, a few giants and white dwarfs have formed. Dense core with a thin halo.",
           pack: true,
@@ -1331,6 +1426,10 @@
           },
         },
         moving: {
+          multScale: 1,
+          ppShare: 0.01,
+          jumboFrac: 0.1,
+          ageMyr: [10, 200],
           label: "Moving group",
           note: "Sparse and drifting apart, spread over a wide stretch of space. Stretched along one direction, with a field-like star mix.",
           pack: true,
@@ -1372,22 +1471,32 @@
 
       function generateStar() {
         const type = pickLeafType();
+        let star;
         switch (type) {
           case "GIANT":
-            return generateGiant();
+            star = generateGiant();
+            break;
           case "WD":
-            return generateWhiteDwarf();
+            star = generateWhiteDwarf();
+            break;
           case "NS":
-            return generateNeutronStar();
+            star = generateNeutronStar();
+            break;
           case "BH":
-            return generateBlackHole();
+            star = generateBlackHole();
+            break;
           case "WR":
-            return generateWolfRayet();
+            star = generateWolfRayet();
+            break;
           case "BD":
-            return generateBrownDwarf();
+            star = generateBrownDwarf();
+            break;
           default:
-            return generateMainSequenceStar(type);
+            star = generateMainSequenceStar(type);
         }
+        // the multi-star step needs to know which kinds can have companions
+        star.kind = type;
+        return star;
       }
 
       // ============================================================
@@ -1708,36 +1817,519 @@
         };
       }
 
-      function buildStarRow(
-        index,
-        catName,
-        sep,
-        minLy,
-        maxLy,
-        basePos,
-        seeds,
-        grid,
-        forcedRadius,
-      ) {
-        const star = generateStar();
-        const pos = pickSpreadOutPosition(
-          grid,
-          seeds,
-          minLy,
-          maxLy,
-          basePos,
-          forcedRadius,
-        );
-        runRadii.push(pos.fromCenterLy);
-        const distPc = pos.finalDistLy / LY_PER_PC;
+      // ============================================================
+      // Multi-star systems and planetary-mass objects
+      // ============================================================
+      const R_SUN_AU = 0.00465047;
+      const M_JUP_KM_R = 69911;
 
+      const rand = (a, b) => a + Math.random() * (b - a);
+      const gauss = () =>
+        Math.sqrt(-2 * Math.log(1 - Math.random())) *
+        Math.cos(2 * Math.PI * Math.random());
+      const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+      const fmt = (n) => String(Number(Number(n).toPrecision(8)));
+
+      // Offner et al. 2022 (Protostars and Planets VII), Table 2.
+      // Columns: primary mass, multiplicity fraction, triple-and-higher
+      // fraction.
+      const MULT_TABLE = [
+        [0.1, 0.19, 0.022],
+        [0.2, 0.23, 0.036],
+        [0.4, 0.3, 0.063],
+        [1, 0.465, 0.13],
+        [2, 0.68, 0.25],
+        [4, 0.81, 0.36],
+        [6.5, 0.89, 0.45],
+        [12, 0.93, 0.57],
+        [30, 0.96, 0.68],
+      ];
+
+      // Separation peak by primary mass. Columns: primary mass, mean of
+      // log10(a in AU), sigma. Solar-type stars peak near 45 AU with a wide
+      // spread (Raghavan 2010), M dwarfs sit much closer (Offner 2022).
+      const SEP_TABLE = [
+        [0.1, 0.6, 0.7],
+        [0.3, 1.0, 0.9],
+        [0.5, 1.2, 1.1],
+        [1, 1.65, 1.5],
+        [2, 1.6, 1.4],
+      ];
+
+      // Interpolates one column of a table in log10 of the mass.
+      function interpByMass(table, m, col) {
+        if (m <= table[0][0]) return table[0][col];
+        const last = table[table.length - 1];
+        if (m >= last[0]) return last[col];
+        for (let i = 0; i < table.length - 1; i++) {
+          const lo = table[i];
+          const hi = table[i + 1];
+          if (m >= lo[0] && m <= hi[0]) {
+            const f =
+              (Math.log10(m) - Math.log10(lo[0])) /
+              (Math.log10(hi[0]) - Math.log10(lo[0]));
+            return lo[col] + f * (hi[col] - lo[col]);
+          }
+        }
+        return last[col];
+      }
+
+      // Main-sequence stars sorted by mass, for building a companion from
+      // a mass alone. The Mamajek table is not strictly monotonic in mass,
+      // so rows that break the order are dropped.
+      const msByMassRows = (() => {
+        const rows = [];
+        for (const key in MS_TABLE) {
+          const [teff, logL, r, m] = MS_TABLE[key];
+          if (m > 0.15) rows.push({ m, teff, logL, r });
+        }
+        rows.sort((a, b) => a.m - b.m);
+        const clean = [];
+        for (const row of rows) {
+          if (!clean.length || row.m > clean[clean.length - 1].m)
+            clean.push(row);
+        }
+        return clean;
+      })();
+
+      function absMagOf(l, teff) {
+        return calcMbol(l) - calcBCV(teff);
+      }
+
+      // A main-sequence star for a given mass. Uses the BHAC15 tracks at or
+      // below 0.15 solar masses, like the single-star generator does.
+      function msByMass(m) {
+        let teff, l, r;
+        const bhac = m <= 0.15 ? bhac15Lookup(Math.max(0.075, m)) : null;
+        if (bhac) {
+          ({ teff, l, r } = bhac);
+        } else {
+          const rows = msByMassRows;
+          let lo = rows[0];
+          let hi = rows[rows.length - 1];
+          const mm = clamp(m, lo.m, hi.m);
+          for (let i = 0; i < rows.length - 1; i++) {
+            if (rows[i].m <= mm && rows[i + 1].m >= mm) {
+              lo = rows[i];
+              hi = rows[i + 1];
+              break;
+            }
+          }
+          const f = hi.m === lo.m ? 0 : (mm - lo.m) / (hi.m - lo.m);
+          teff = lo.teff + f * (hi.teff - lo.teff);
+          l = Math.pow(10, lo.logL + f * (hi.logL - lo.logL));
+          r = lo.r + f * (hi.r - lo.r);
+        }
+        const label = teffToLabel(teff);
+        return {
+          specClass: label.letter + label.subtype + "V",
+          massSol: m,
+          radSol: r,
+          teffK: teff,
+          absMagV: absMagOf(l, teff),
+        };
+      }
+
+      // Companions under 0.075 solar masses become brown dwarfs at the
+      // system's age.
+      function companionStar(m, ageGyr) {
+        if (m < 0.075)
+          return generateBrownDwarf(Math.max(13, m / M_JUP_IN_MSUN), ageGyr);
+        return msByMass(m);
+      }
+
+      // Rough main-sequence lifetime in Gyr.
+      function msLifetimeGyr(m) {
+        return 10 * Math.pow(m, -2.5);
+      }
+
+      // Number of stars in the system, from the Offner 2022 multiplicity
+      // and triple-and-higher fractions for this primary mass. Scale lets a
+      // preset raise (young) or lower (old, dynamically thinned) the rate.
+      function pickStarCount(m1, scale) {
+        const brown = m1 < 0.075;
+        const mf = clamp(interpByMass(MULT_TABLE, m1, 1) * scale, 0, 0.98);
+        const thf = brown
+          ? 0.01
+          : Math.min(interpByMass(MULT_TABLE, m1, 2) * scale, mf * 0.9);
+        const r = Math.random();
+        const bdMf = brown ? 0.15 * scale : mf;
+        if (r >= bdMf) return 1;
+        if (r < bdMf - thf) return 2;
+        return Math.random() < 0.75 ? 3 : 4;
+      }
+
+      function pickRootSep(m1) {
+        if (m1 >= 3) return Math.pow(10, rand(-0.7, 3.5));
+        const mu = interpByMass(SEP_TABLE, m1, 1);
+        const sig = interpByMass(SEP_TABLE, m1, 2);
+        return Math.pow(10, clamp(mu + sig * gauss(), -1.3, 4));
+      }
+
+      // Mass ratio draw. The power-law index falls with primary mass, with
+      // an excess of near-equal "twins" among solar-type pairs.
+      function pickQ(m1, a) {
+        const qMin = Math.min(0.9, 0.0125 / m1);
+        if (m1 < 0.075) return rand(Math.max(0.6, qMin), 1);
+        if (m1 >= 0.7 && m1 < 1.6 && Math.random() < (a < 50 ? 0.25 : 0.08))
+          return rand(0.95, 1);
+        const g =
+          m1 < 0.3 ? 1.5 : m1 < 0.7 ? 0.5 : m1 < 1.6 ? 0 : m1 < 8 ? -0.5 : -0.2;
+        const p = g + 1;
+        const u = Math.random();
+        return Math.pow(Math.pow(qMin, p) + u * (1 - Math.pow(qMin, p)), 1 / p);
+      }
+
+      // Splits a mass-sorted list into a binary tree. Two stars make a
+      // pair. Three make an inner pair plus a distant third. Four make a
+      // 3+1 or a 2+2.
+      function splitTree(items) {
+        const n = items.length;
+        if (n === 1) return { leaf: items[0], mass: items[0].mass };
+        let left;
+        let right;
+        if (n === 2) {
+          left = [items[0]];
+          right = [items[1]];
+        } else if (n === 3) {
+          if (Math.random() < 0.85) {
+            left = [items[0], items[1]];
+            right = [items[2]];
+          } else {
+            left = [items[0], items[2]];
+            right = [items[1]];
+          }
+        } else if (Math.random() < 0.6) {
+          left = [items[0], items[1], items[2]];
+          right = [items[3]];
+        } else if (Math.random() < 0.7) {
+          left = [items[0], items[1]];
+          right = [items[2], items[3]];
+        } else {
+          left = [items[0], items[2]];
+          right = [items[1], items[3]];
+        }
+        const kids = [splitTree(left), splitTree(right)].sort(
+          (x, y) => y.mass - x.mass,
+        );
+        return { kids, mass: kids[0].mass + kids[1].mass };
+      }
+
+      function leavesOf(node) {
+        return node.leaf ? [node.leaf] : node.kids.flatMap(leavesOf);
+      }
+
+      // Walks the tree and sets separation (AU) and eccentricity for every
+      // pair. Inner pairs are 4 to 100 times tighter than the pair around
+      // them. The outer pair is then widened if its periapsis would sit
+      // closer than 3 times the inner separation, the usual stability rule
+      // of thumb (Tokovinin 2004, Mardling and Aarseth 2001).
+      function layoutTree(node, cfg, parent) {
+        if (node.leaf) return;
+        const guess = parent
+          ? parent.a / Math.pow(10, rand(cfg.ratio[0], cfg.ratio[1]))
+          : cfg.rootA;
+        node.a = Math.max(guess, cfg.minA(node));
+        for (const kid of node.kids) layoutTree(kid, cfg, node);
+        const kidMax = Math.max(0, ...node.kids.map((k) => k.a || 0));
+        if (kidMax) node.a = Math.max(node.a, 6 * kidMax);
+        node.P = Math.sqrt(Math.pow(node.a, 3) / node.mass);
+        node.e = cfg.ecc(node.a, node.mass);
+        if (kidMax)
+          node.e = Math.min(node.e, Math.max(0, 1 - (3 * kidMax) / node.a));
+      }
+
+      // Orbit planes. Compact systems stay roughly aligned, wide ones point
+      // anywhere (Tokovinin 2017).
+      function orientTree(node, parent) {
+        if (node.leaf) return;
+        const free = Math.acos(rand(-1, 1)) * (180 / Math.PI) - 90;
+        node.inc = parent && parent.a < 50 ? parent.inc + 12 * gauss() : free;
+        node.node = rand(0, 360);
+        node.w = rand(0, 360);
+        for (const kid of node.kids) orientTree(kid, node);
+      }
+
+      // Thermal eccentricities, circular below 8 days, and capped by the
+      // value that keeps the pair from touching.
+      function starEcc(a, mass) {
+        const days = Math.sqrt((a * a * a) / mass) * 365.25;
+        if (days < 8) return 0;
+        const eMax = clamp(1 - Math.pow(days / 2, -2 / 3), 0, 0.98);
+        if (a > 200) return Math.min(Math.sqrt(Math.random()), 0.95);
+        return rand(0, Math.min(eMax, 0.9));
+      }
+
+      // Builds the whole stellar system for a primary star. Returns null
+      // for a single star.
+      function makeStarSystem(primary, ageGyr, scale) {
+        const m1 = primary.massSol;
+        const n = pickStarCount(m1, scale);
+        if (n === 1) return null;
+        const rootA = pickRootSep(m1);
+        const items = [{ mass: m1, star: primary }];
+        for (let i = 1; i < n; i++) {
+          const mass = Math.max(0.0125, m1 * pickQ(m1, rootA));
+          items.push({ mass, star: companionStar(mass, ageGyr) });
+        }
+        items.sort((x, y) => y.mass - x.mass);
+        // star masses may have been rounded by the table, keep the tree in
+        // step with the star objects
+        for (const it of items) it.mass = it.star.massSol;
+        const tree = splitTree(items);
+        layoutTree(tree, {
+          rootA,
+          ratio: [0.6, 2],
+          minA: (node) =>
+            2.5 *
+            R_SUN_AU *
+            leavesOf(node).reduce((s, l) => s + l.star.radSol, 0),
+          ecc: starEcc,
+        });
+        orientTree(tree, null);
+        return { tree, n };
+      }
+
+      const specForSc = (c) => c.replace(/^([OBAFGKM]\d(?:\.\d)?)V$/, "$1 V");
+
+      function binaryOrbitText(node) {
+        return (
+          "    BinaryOrbit\n    {\n" +
+          `        Separation      ${fmt(node.a)}\n` +
+          `        Eccentricity    ${fmt(node.e)}\n` +
+          `        Inclination     ${fmt(node.inc)}\n` +
+          "    }\n"
+        );
+      }
+
+      function starBlock(star, name, parent, orbitNode, tight) {
+        const l = calcLuminosity(star.teffK, star.radSol);
+        const lumV = Math.pow(10, 0.4 * (4.83 - star.absMagV));
+        return (
+          `Star "${name}"\n{\n` +
+          `    ParentBody      "${parent}"\n` +
+          `    Class           "${specForSc(star.specClass)}"\n` +
+          `    Luminosity      ${fmt(lumV)}\n` +
+          `    LumBol          ${fmt(l)}\n` +
+          `    MassSol         ${fmt(star.massSol)}\n` +
+          `    RadSol          ${fmt(star.radSol)}\n` +
+          `    Teff            ${Math.round(star.teffK)}\n` +
+          (tight ? "    TidalLocked     true\n" : "") +
+          (orbitNode ? binaryOrbitText(orbitNode) : "") +
+          "}\n"
+        );
+      }
+
+      // Writes a stellar tree. The pair's BinaryOrbit goes on its first
+      // (heavier) member, as in Space Engine's own multi-star files.
+      function emitStarTree(node, name, parent, orbitNode, out, tight) {
+        if (node.leaf) {
+          out.push(starBlock(node.leaf.star, name, parent, orbitNode, tight));
+          return;
+        }
+        out.push(
+          `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
+            (orbitNode ? binaryOrbitText(orbitNode) : "") +
+            "}\n",
+        );
+        emitKids(node, name, out, (n) => n + "");
+      }
+
+      function emitKids(node, name, out) {
+        const tight = node.P * 365.25 < 10 && node.kids.every((k) => k.leaf);
+        emitStarTree(node.kids[0], name + "A", name, node, out, tight);
+        emitStarTree(node.kids[1], name + "B", name, null, out, tight);
+      }
+
+      // The root has no block of its own. Its parent is the StarBarycenter
+      // and its members are named "<name> A" and "<name> B".
+      function starSystemText(tree, name, sysName) {
+        const out = [];
+        const tight = tree.P * 365.25 < 10 && tree.kids.every((k) => k.leaf);
+        emitStarTree(tree.kids[0], name + " A", sysName, tree, out, tight);
+        emitStarTree(tree.kids[1], name + " B", sysName, null, out, tight);
+        return out.join("\n");
+      }
+
+      // ------------------------------------------------------------
+      // Planetary-mass objects. Space Engine's BinaryOrbit only works on
+      // stars, so a planet pair gets an Orbit block per member around a
+      // shared barycenter. Each body sits on the opposite side at a
+      // distance in inverse proportion to its mass, and both get the same
+      // period from Kepler's third law on the pair's total mass.
+      // ------------------------------------------------------------
+      function solvePair(a, mX, mY, e) {
+        const total = mX + mY;
+        return {
+          aX: (a * mY) / total,
+          aY: (a * mX) / total,
+          period: Math.sqrt((a * a * a) / total),
+          e,
+        };
+      }
+
+      // Powers-law mass draw between lo and hi in Jupiter masses, dN/dM
+      // proportional to M^-0.6 (Pearson and McCaughrean 2023 for JuMBOs).
+      function planetMassJup(lo, hi) {
+        const p = 0.4;
+        const u = Math.random();
+        return Math.pow(
+          Math.pow(lo, p) + u * (Math.pow(hi, p) - Math.pow(lo, p)),
+          1 / p,
+        );
+      }
+
+      // Internal heat in kelvin, fitted to the JuMBO values in Space Engine's
+      // own catalogue (about 1280 K for a Jupiter mass at 1 Myr) and to
+      // WISE 0855 (about 285 K for a few Jupiter masses at several Gyr).
+      function heatK(massJup, ageGyr) {
+        const myr = Math.max(0.1, ageGyr * 1000);
+        return Math.round(
+          clamp(
+            1280 * Math.pow(massJup, 0.3) * Math.pow(myr, -0.233),
+            30,
+            2800,
+          ),
+        );
+      }
+
+      function makeJumbo() {
+        const n = Math.random() < 0.8 ? 2 : Math.random() < 0.75 ? 3 : 4;
+        const first = planetMassJup(0.7, 13);
+        const items = [{ mass: first * M_JUP_IN_MSUN, mj: first }];
+        for (let i = 1; i < n; i++) {
+          const mj = Math.max(0.7, first * rand(0.5, 1));
+          items.push({ mass: mj * M_JUP_IN_MSUN, mj });
+        }
+        items.sort((x, y) => y.mass - x.mass);
+        const tree = splitTree(items.map((it) => ({ ...it, planet: true })));
+        layoutTree(tree, {
+          rootA: Math.pow(10, rand(Math.log10(28), Math.log10(384))),
+          ratio: [0.5, 0.9],
+          minA: () => 5,
+          ecc: () => rand(0, 0.6),
+        });
+        orientTree(tree, null);
+        return tree;
+      }
+
+      function planetBlock(item, name, parent, orb, ageGyr) {
+        return (
+          `Planet "${name}"\n{\n` +
+          `    ParentBody          "${parent}"\n` +
+          '    Class               "Jupiter"\n' +
+          `    MassSol             ${fmt(item.mass)}\n` +
+          `    EndogenousHeating   ${heatK(item.mj, ageGyr)}\n` +
+          `    Age                 ${fmt(ageGyr)}\n` +
+          (orb ? orbitText(orb) : "") +
+          "}\n"
+        );
+      }
+
+      function orbitText(o) {
+        return (
+          "    Orbit\n    {\n" +
+          `        SemiMajorAxis       ${fmt(o.a)}\n` +
+          `        Period              ${fmt(o.period)}\n` +
+          `        Eccentricity        ${fmt(o.e)}\n` +
+          `        Inclination         ${fmt(o.inc)}\n` +
+          `        AscendingNode       ${fmt(o.node)}\n` +
+          `        ArgOfPericenter     ${fmt(o.w)}\n` +
+          "        MeanAnomaly         0\n" +
+          "    }\n"
+        );
+      }
+
+      // orb is this body's own orbit around its parent barycenter.
+      function emitPlanetTree(node, name, parent, orb, ageGyr, out) {
+        if (node.leaf) {
+          out.push(planetBlock(node.leaf, name, parent, orb, ageGyr));
+          return;
+        }
+        out.push(
+          `Barycenter "${name}"\n{\n    ParentBody      "${parent}"\n` +
+            (orb ? orbitText(orb) : "") +
+            "}\n",
+        );
+        emitPlanetKids(node, name, ageGyr, out);
+      }
+
+      function pairOrbits(node) {
+        const [x, y] = node.kids;
+        const s = solvePair(node.a, x.mass, y.mass, node.e);
+        const base = {
+          period: s.period,
+          e: s.e,
+          inc: node.inc,
+          node: node.node,
+        };
+        return [
+          { ...base, a: s.aX, w: node.w },
+          { ...base, a: s.aY, w: (node.w + 180) % 360 },
+        ];
+      }
+
+      function emitPlanetKids(node, name, ageGyr, out) {
+        const [ox, oy] = pairOrbits(node);
+        emitPlanetTree(node.kids[0], name + "A", name, ox, ageGyr, out);
+        emitPlanetTree(node.kids[1], name + "B", name, oy, ageGyr, out);
+      }
+
+      function planetSystemText(tree, name, sysName, ageGyr) {
+        const out = [];
+        const [ox, oy] = pairOrbits(tree);
+        emitPlanetTree(tree.kids[0], name + " A", sysName, ox, ageGyr, out);
+        emitPlanetTree(tree.kids[1], name + " B", sysName, oy, ageGyr, out);
+        return out.join("\n");
+      }
+
+      // ------------------------------------------------------------
+      // Run state and the per-object builder
+      // ------------------------------------------------------------
+      let run = null;
+
+      function newRun(opts) {
+        return {
+          opts,
+          rows: [],
+          bary: [],
+          sys: [],
+          counts: {
+            single: 0,
+            binary: 0,
+            triple: 0,
+            quad: 0,
+            jumbo: 0,
+            ffp: 0,
+          },
+        };
+      }
+
+      // Per-object age in Gyr. A typed age wins, then the cluster's age for
+      // the run, then a random field age.
+      function pickAge(o) {
+        if (o.age !== null) return o.age;
+        if (o.runAge !== null) return o.runAge;
+        return rand(0.05, 10);
+      }
+
+      function baryBlock(name, pos, distPc, age) {
+        return (
+          `StarBarycenter "${name}"\n{\n` +
+          `    RA      ${fmt(pos.ra)}\n` +
+          `    Dec     ${fmt(pos.dec)}\n` +
+          `    Dist    ${fmt(distPc)}\n` +
+          `    Age     ${fmt(age)}\n` +
+          "}\n"
+        );
+      }
+
+      function csvRow(name, pos, distPc, star) {
         const appMagn =
           star.absMagV === null
             ? ""
             : star.absMagV + 5 * Math.log10(distPc) - 5;
         const temperature = star.teffK === null ? "" : Math.round(star.teffK);
-        const name = catName + sep + String(index);
-
         return [
           name,
           pos.ra,
@@ -1749,6 +2341,194 @@
           star.radSol,
           temperature,
         ].join(",");
+      }
+
+      const MULTI_KINDS = new Set(["O", "B", "A", "F", "G", "K", "M", "BD"]);
+
+      function buildEntry(
+        index,
+        catName,
+        sep,
+        minLy,
+        maxLy,
+        basePos,
+        seeds,
+        grid,
+        forcedRadius,
+      ) {
+        const o = run.opts;
+        const planetary = o.planets && Math.random() < o.ppShare;
+        let star = planetary ? null : generateStar();
+        const pos = pickSpreadOutPosition(
+          grid,
+          seeds,
+          minLy,
+          maxLy,
+          basePos,
+          forcedRadius,
+        );
+        runRadii.push(pos.fromCenterLy);
+        const distPc = pos.finalDistLy / LY_PER_PC;
+        const base = catName + sep + String(index);
+
+        if (planetary) {
+          const age = pickAge(o);
+          if (Math.random() < o.jumboFrac) {
+            const name = `${catName}${sep}JuMBO ${index}`;
+            const tree = makeJumbo();
+            run.bary.push(baryBlock(name, pos, distPc, age));
+            run.sys.push(planetSystemText(tree, name, name, age));
+            run.counts.jumbo++;
+          } else {
+            const name = `${catName}${sep}FFP ${index}`;
+            const mj = planetMassJup(1, 13);
+            // the planet and its barycenter need different names
+            run.bary.push(baryBlock(name + " System", pos, distPc, age));
+            run.sys.push(
+              planetBlock(
+                { mass: mj * M_JUP_IN_MSUN, mj },
+                name,
+                name + " System",
+                null,
+                age,
+              ),
+            );
+            run.counts.ffp++;
+          }
+          return;
+        }
+
+        if (o.multi && MULTI_KINDS.has(star.kind)) {
+          let age = pickAge(o);
+          // a field star cannot be older than its own main-sequence life
+          if (o.age === null && star.kind !== "BD")
+            age = Math.min(age, 0.9 * msLifetimeGyr(star.massSol));
+          if (star.kind === "BD")
+            star = generateBrownDwarf(star.massSol / M_JUP_IN_MSUN, age);
+          const sys = makeStarSystem(star, age, o.multScale);
+          if (sys) {
+            const sysName = base + " System";
+            run.bary.push(baryBlock(sysName, pos, distPc, age));
+            run.sys.push(starSystemText(sys.tree, base, sysName));
+            run.counts[["", "", "binary", "triple", "quad"][sys.n]]++;
+            return;
+          }
+        }
+        run.rows.push(csvRow(base, pos, distPc, star));
+        run.counts.single++;
+      }
+
+      // ------------------------------------------------------------
+      // .pak writer. A pak is a zip, and Space Engine reads only Deflate
+      // entries, so each file goes through the browser's deflate-raw.
+      // ------------------------------------------------------------
+      const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++)
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+
+      function crc32(bytes) {
+        let c = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++)
+          c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      }
+
+      async function deflateRaw(bytes) {
+        if (typeof CompressionStream === "undefined")
+          throw new Error(
+            "This browser cannot compress the pak. Use a current Chrome, Edge, Firefox, or Safari.",
+          );
+        const cs = new CompressionStream("deflate-raw");
+        const writer = cs.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      }
+
+      // files: [{ path: "catalogs/stars/x.csv", text: "..." }]
+      async function buildPak(files) {
+        const enc = new TextEncoder();
+        const now = new Date();
+        const dosTime =
+          (now.getHours() << 11) |
+          (now.getMinutes() << 5) |
+          (now.getSeconds() >> 1);
+        const dosDate =
+          ((now.getFullYear() - 1980) << 9) |
+          ((now.getMonth() + 1) << 5) |
+          now.getDate();
+
+        // folder entries first, so any zip reader sees the tree
+        const dirs = new Set();
+        for (const f of files) {
+          const parts = f.path.split("/");
+          for (let i = 1; i < parts.length; i++)
+            dirs.add(parts.slice(0, i).join("/") + "/");
+        }
+        const entries = [...dirs]
+          .sort()
+          .map((d) => ({ path: d, data: new Uint8Array(0), dir: true }));
+        for (const f of files)
+          entries.push({ path: f.path, data: enc.encode(f.text), dir: false });
+
+        const chunks = [];
+        const central = [];
+        let offset = 0;
+        for (const e of entries) {
+          const name = enc.encode(e.path);
+          const packed = await deflateRaw(e.data);
+          const crc = crc32(e.data);
+
+          const local = new DataView(new ArrayBuffer(30));
+          local.setUint32(0, 0x04034b50, true);
+          local.setUint16(4, 20, true);
+          local.setUint16(6, 0x0800, true);
+          local.setUint16(8, 8, true);
+          local.setUint16(10, dosTime, true);
+          local.setUint16(12, dosDate, true);
+          local.setUint32(14, crc, true);
+          local.setUint32(18, packed.length, true);
+          local.setUint32(22, e.data.length, true);
+          local.setUint16(26, name.length, true);
+          local.setUint16(28, 0, true);
+          chunks.push(new Uint8Array(local.buffer), name, packed);
+
+          const cen = new DataView(new ArrayBuffer(46));
+          cen.setUint32(0, 0x02014b50, true);
+          cen.setUint16(4, 20, true);
+          cen.setUint16(6, 20, true);
+          cen.setUint16(8, 0x0800, true);
+          cen.setUint16(10, 8, true);
+          cen.setUint16(12, dosTime, true);
+          cen.setUint16(14, dosDate, true);
+          cen.setUint32(16, crc, true);
+          cen.setUint32(20, packed.length, true);
+          cen.setUint32(24, e.data.length, true);
+          cen.setUint16(28, name.length, true);
+          cen.setUint32(38, e.dir ? 0x10 : 0, true);
+          cen.setUint32(42, offset, true);
+          central.push(new Uint8Array(cen.buffer), name);
+
+          offset += 30 + name.length + packed.length;
+        }
+
+        const cenSize = central.reduce((s, c) => s + c.length, 0);
+        const end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true);
+        end.setUint16(8, entries.length, true);
+        end.setUint16(10, entries.length, true);
+        end.setUint32(12, cenSize, true);
+        end.setUint32(16, offset, true);
+        return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], {
+          type: "application/zip",
+        });
       }
 
       // ============================================================
@@ -1805,6 +2585,15 @@
       const isClusterBox = document.querySelector("#isCluster");
       const clusterOptions = document.querySelector("#clusterOptions");
 
+      const multiBox = document.querySelector("#multiStars");
+      const planetBox = document.querySelector("#planetary");
+      const sysOptions = document.querySelector("#sysOptions");
+      function refreshSysOptions() {
+        sysOptions.hidden = !(multiBox.checked || planetBox.checked);
+      }
+      multiBox.addEventListener("change", refreshSysOptions);
+      planetBox.addEventListener("change", refreshSysOptions);
+
       function refreshClusterOptions() {
         clusterOptions.hidden = !isClusterBox.checked;
       }
@@ -1814,6 +2603,9 @@
         // presets describe clusters, so choosing one turns cluster mode on
         isClusterBox.checked = true;
         refreshClusterOptions();
+        multiBox.checked = true;
+        planetBox.checked = true;
+        refreshSysOptions();
         document.querySelector("#concentrate").checked = preset.pack;
         const slider = document.querySelector("#looseness");
         slider.value = String(preset.looseness);
@@ -1844,7 +2636,7 @@
           if (preset) {
             presetNote.textContent =
               preset.note +
-              ` Fills the minimum and maximum distance (${preset.minLy} to ${preset.maxLy} ly) and sets the pack box and looseness slider. Pack and looseness need a base distance, RA, or Dec to take effect.`;
+              ` Fills the minimum and maximum distance (${preset.minLy} to ${preset.maxLy} ly) and sets the pack box and looseness slider. Pack and looseness need a base distance, RA, or Dec to take effect. Also ticks the multi-star and planetary-mass boxes.`;
             applyPreset(preset);
           }
         });
@@ -1881,6 +2673,7 @@
       const CLUSTER_DEFAULTS = { minLy: 0.01, maxLy: 50 };
 
       let lastCsv = "";
+      let lastRun = null;
       let lastCatName = "catalogue";
 
       // ============================================================
@@ -2064,7 +2857,6 @@
         progressBar.max = count;
         progressText.textContent = `0 / ${count}`;
 
-        const rows = new Array(count);
         const grid = new Map();
         const basePos = raDecDistToXyz(baseRA, baseDec, baseLy);
         // a new shape per run, so two clusters never look alike
@@ -2079,6 +2871,27 @@
             : null;
         const seeds = buildDensitySeeds(minLy, maxLy, basePos, count);
         runRadii = [];
+        const pre = CLUSTER_PRESETS[mixMode];
+        const ageRaw = document.querySelector("#sysAge").value.trim();
+        const shareRaw = document.querySelector("#ppShare").value.trim();
+        const typedAge = ageRaw === "" ? NaN : parseFloat(ageRaw);
+        run = newRun({
+          multi: multiBox.checked,
+          planets: planetBox.checked,
+          age: Number.isNaN(typedAge) ? null : typedAge,
+          // one age for the whole cluster, drawn once per run
+          runAge: pre
+            ? randomLogUniform(pre.ageMyr[0], pre.ageMyr[1]) / 1000
+            : null,
+          ppShare:
+            shareRaw === "" || Number.isNaN(parseFloat(shareRaw))
+              ? pre
+                ? pre.ppShare
+                : 0.02
+              : clamp(parseFloat(shareRaw), 0, 100) / 100,
+          jumboFrac: pre ? pre.jumboFrac : 0.15,
+          multScale: pre ? pre.multScale : 1,
+        });
         let done = 0;
 
         // Outside cluster mode, one random star sits at exactly the minimum
@@ -2099,7 +2912,7 @@
         function chunk() {
           const batchEnd = Math.min(done + 500, count);
           for (let i = done; i < batchEnd; i++) {
-            rows[i] = buildStarRow(
+            buildEntry(
               i + numOffset,
               catName,
               sep,
@@ -2118,7 +2931,7 @@
           if (done < count) {
             setTimeout(chunk, 0);
           } else {
-            finish(rows, catName, { baseLy, baseRA, baseDec });
+            finish(catName, { baseLy, baseRA, baseDec });
           }
         }
 
@@ -2132,32 +2945,60 @@
         return n.toLocaleString("en-US", { maximumFractionDigits: digits });
       }
 
-      function finish(rows, catName, center) {
+      function finish(catName, center) {
         const header =
           "Name,RA,Dec,Dist,AppMagn,SpecClass,MassSol,RadSol,Temperature";
-        lastCsv = header + "\n" + rows.join("\n") + "\n";
+        lastCsv = header + "\n" + run.rows.join("\n") + "\n";
         lastCatName = catName || "catalogue";
+        lastRun = run;
 
         const sorted = runRadii.slice().sort((a, b) => a - b);
         const near = sorted[0];
         const far = sorted[sorted.length - 1];
         const mid = sorted[Math.floor((sorted.length - 1) / 2)];
-        doneMsg.textContent = [
-          `Done. Generated ${rows.length} stars.`,
+        const c = run.counts;
+        const lines = [
+          `Done. Generated ${sorted.length} systems and objects.`,
+          `Single stars: ${c.single}. Binaries: ${c.binary}. Triples: ${c.triple}. Quadruples: ${c.quad}. JuMBO systems: ${c.jumbo}. Free-floating planets: ${c.ffp}.`,
           `Center: ${fmtNum(center.baseLy, 1)} ly (${fmtNum(center.baseLy / LY_PER_PC, 3)} pc) from the Sun, RA ${center.baseRA} h, Dec ${center.baseDec} deg.`,
           `Distance from the center: nearest ${fmtNum(near, 1)} ly, median ${fmtNum(mid, 1)} ly, farthest ${fmtNum(far, 1)} ly (${fmtNum(near / LY_PER_PC, 2)} pc, ${fmtNum(mid / LY_PER_PC, 2)} pc, ${fmtNum(far / LY_PER_PC, 2)} pc).`,
-        ].join("\n");
+        ];
+        doneMsg.textContent = lines.join("\n");
         resultSection.hidden = false;
       }
 
-      downloadBtn.addEventListener("click", () => {
-        const blob = new Blob([lastCsv], { type: "text/csv" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${lastCatName}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
+      // The pak root is the catalogs folder, because Space Engine only
+      // accepts its own standard folders at the top of a pak.
+      function pakFiles() {
+        const safe = lastCatName.replace(/[\\/:*?"<>|]/g, "-");
+        const files = [{ path: `catalogs/stars/${safe}.csv`, text: lastCsv }];
+        if (lastRun.bary.length) {
+          files.push({
+            path: `catalogs/stars/${safe} Barycenters.sc`,
+            text: lastRun.bary.join("\n"),
+          });
+          files.push({
+            path: `catalogs/planets/${safe} Systems.sc`,
+            text: lastRun.sys.join("\n"),
+          });
+        }
+        return { safe, files };
+      }
+
+      downloadBtn.addEventListener("click", async () => {
+        try {
+          const { safe, files } = pakFiles();
+          const blob = await buildPak(files);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${safe} Stars.pak`;
+          a.click();
+          URL.revokeObjectURL(url);
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          errorMsg.hidden = false;
+        }
       });
     </script>
   </body>
