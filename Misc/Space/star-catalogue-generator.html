@@ -451,7 +451,9 @@
             .sc files, with a StarBarycenter for each in the stars folder. Any
             object can have companions, including giants and remnants. Brown
             dwarfs and planetary-mass objects join some systems, like 2MASS
-            J0441+2301.
+            J0441+2301. With the planetary box ticked, a few red dwarf, Sun-like
+            and white dwarf systems also get an ultra-wide planetary-mass
+            companion, like COCONUTS-2 and WD 0806-661.
           </p>
         </div>
 
@@ -1343,6 +1345,7 @@
       // ============================================================
       const CLUSTER_PRESETS = {
         nursery: {
+          uwFrac: 0.02,
           subFrac: 0.25,
           multScale: 1.2,
           ppShare: 0.08,
@@ -1372,6 +1375,7 @@
           },
         },
         birth: {
+          uwFrac: 0.02,
           subFrac: 0.15,
           multScale: 1.2,
           ppShare: 0.05,
@@ -1401,6 +1405,7 @@
           },
         },
         ob: {
+          uwFrac: 0.005,
           subFrac: 0.02,
           multScale: 1,
           ppShare: 0.01,
@@ -1430,6 +1435,7 @@
           },
         },
         open: {
+          uwFrac: 0.005,
           subFrac: 0.04,
           multScale: 0.9,
           ppShare: 0.01,
@@ -1459,6 +1465,7 @@
           },
         },
         moving: {
+          uwFrac: 0.01,
           subFrac: 0.06,
           multScale: 1,
           ppShare: 0.01,
@@ -1856,6 +1863,7 @@
       // ============================================================
       const R_SUN_AU = 0.00465047;
       const M_JUP_KM_R = 69911;
+      const AU_KM = 1.496e8;
 
       const rand = (a, b) => a + Math.random() * (b - a);
       const gauss = () =>
@@ -2019,7 +2027,8 @@
       // 3+1 or a 2+2.
       function splitTree(items) {
         const n = items.length;
-        if (n === 1) return { leaf: items[0], mass: items[0].mass };
+        if (n === 1)
+          return items[0].node || { leaf: items[0], mass: items[0].mass };
         let left;
         let right;
         if (n === 2) {
@@ -2058,19 +2067,48 @@
       // them. The outer pair is then widened if its periapsis would sit
       // closer than 3 times the inner separation, the usual stability rule
       // of thumb (Tokovinin 2004, Mardling and Aarseth 2001).
+      // Smallest outer semi-major axis that keeps an inner pair stable, from
+      // the Mardling and Aarseth (2001) criterion for a coplanar hierarchy:
+      // a_out (1 - e_out) / a_in > 2.8 [(1 + q)(1 + e_out) / sqrt(1 - e_out)]^0.4
+      // where q is the outer body's mass over the inner pair's mass. A 10
+      // percent margin keeps systems off the edge.
+      function stableA(innerA, q, e) {
+        const f = 2.8 * Math.pow(((1 + q) * (1 + e)) / Math.sqrt(1 - e), 0.4);
+        return (1.1 * f * innerA) / (1 - e);
+      }
+
       function layoutTree(node, cfg, parent) {
         if (node.leaf) return;
-        const guess = parent
+        let guess = parent
           ? parent.a / Math.pow(10, rand(cfg.ratio[0], cfg.ratio[1]))
           : cfg.rootA;
+        // a planetary-mass body sits 5 to 300 AU from its partner, the range
+        // seen for wide planetary-mass companions, and never wider than a
+        // quarter of the pair it belongs to
+        if (cfg.planetSep && node.kids.some((k) => k.leaf && k.leaf.planet)) {
+          const g = Math.pow(
+            10,
+            rand(Math.log10(cfg.planetSep[0]), Math.log10(cfg.planetSep[1])),
+          );
+          // the floor wins, so the outer pair widens to make room
+          guess = Math.max(
+            cfg.planetSep[0],
+            parent ? Math.min(g, parent.a / 4) : g,
+          );
+        }
         node.a = Math.max(guess, cfg.minA(node));
         for (const kid of node.kids) layoutTree(kid, cfg, node);
-        const kidMax = Math.max(0, ...node.kids.map((k) => k.a || 0));
-        if (kidMax) node.a = Math.max(node.a, 6 * kidMax);
+        node.e = cfg.ecc(node.a, node.mass, node);
+        // widen the pair until each inner pair is stable inside it
+        for (const kid of node.kids) {
+          if (!kid.a) continue;
+          const other = node.kids.find((k) => k !== kid);
+          node.a = Math.max(
+            node.a,
+            stableA(kid.a, other.mass / kid.mass, node.e),
+          );
+        }
         node.P = Math.sqrt(Math.pow(node.a, 3) / node.mass);
-        node.e = cfg.ecc(node.a, node.mass);
-        if (kidMax)
-          node.e = Math.min(node.e, Math.max(0, 1 - (3 * kidMax) / node.a));
       }
 
       // Orbit planes. Compact systems stay roughly aligned, wide ones point
@@ -2086,12 +2124,34 @@
 
       // Thermal eccentricities, circular below 8 days, and capped by the
       // value that keeps the pair from touching.
-      function starEcc(a, mass) {
+      // Eccentricity of a planetary-mass pair. Close pairs behave like
+      // planets, with low values (Rayleigh, sigma 0.15). Wide pairs trend
+      // toward the thermal distribution seen for wide companions.
+      function planetEcc(a) {
+        const rayleigh = (s) => s * Math.sqrt(-2 * Math.log(1 - Math.random()));
+        const thermal = clamp((Math.log10(a) - 1.3) / 1, 0, 1);
+        if (Math.random() < thermal)
+          return Math.min(Math.sqrt(Math.random()), 0.9);
+        return Math.max(1e-4, Math.min(rayleigh(a < 20 ? 0.15 : 0.2), 0.6));
+      }
+
+      // Eccentricity of a stellar pair, after Raghavan 2010 and Moe and Di
+      // Stefano 2017. Tidal circularisation below about 10 days (2 days for
+      // massive stars). Then uniform up to the limit that keeps the stars
+      // from touching, and thermal (p of e proportional to e) for wide
+      // pairs, with the thermal share growing from 5 AU to 100 AU.
+      function starEcc(a, mass, node) {
+        if (node && node.kids.some((k) => k.leaf && k.leaf.planet))
+          return planetEcc(a);
         const days = Math.sqrt((a * a * a) / mass) * 365.25;
-        if (days < 8) return 0;
-        const eMax = clamp(1 - Math.pow(days / 2, -2 / 3), 0, 0.98);
-        if (a > 200) return Math.min(Math.sqrt(Math.random()), 0.95);
-        return rand(0, Math.min(eMax, 0.9));
+        // tidally circularised, but no real orbit is exactly circular
+        if (days < (mass > 3 ? 2 : 10)) return Math.pow(10, rand(-4, -2));
+        const eMax = clamp(1 - Math.pow(days / 2, -2 / 3), 0, 0.95);
+        const thermal = clamp((Math.log10(a) - 0.7) / 1.3, 0, 1);
+        if (Math.random() < thermal)
+          return Math.min(Math.sqrt(Math.random()), 0.95);
+        // pairs under 100 days lean toward lower values
+        return eMax * Math.pow(Math.random(), days < 100 ? 1.5 : 1);
       }
 
       // Progenitor mass in solar masses, which sets how likely a star is
@@ -2154,12 +2214,12 @@
       // single one. Any primary can have companions, evolved stars
       // included, and any companion can be a star, brown dwarf, or
       // planetary-mass object.
-      function makeStarSystem(primary, ageGyr, o) {
+      function makeStarSystem(primary, ageGyr, o, wide, solo) {
         const m1 = progenitorMass(primary);
         const evolved = EVOLVED.has(primary.kind);
-        const n = pickStarCount(m1, o.multScale);
-        if (n === 1) return null;
-        const rootA = pickRootSep(m1);
+        const n = solo ? 1 : pickStarCount(m1, o.multScale);
+        if (n === 1 && !wide) return null;
+        const rootA = Math.min(pickRootSep(m1), 3000);
         const subShare = o.subFrac * (m1 < 0.8 ? 1 : 0.3);
         const items = [{ mass: primary.massSol, star: primary }];
         for (let i = 1; i < n; i++) {
@@ -2181,19 +2241,102 @@
           items.push({ mass: s.massSol, star: s });
         }
         items.sort((x, y) => y.mass - x.mass);
-        const tree = splitTree(items);
-        const hasPlanet = items.some((it) => it.planet);
-        layoutTree(tree, {
+        let hasPlanet = items.some((it) => it.planet);
+        // In a system of three or more, a planetary-mass body usually
+        // orbits the lightest non-planetary member, as in 2MASS J0441+2301,
+        // instead of circling the whole group from far away.
+        if (hasPlanet && items.length >= 3 && Math.random() < 0.7) {
+          const pi = items.findIndex((it) => it.planet);
+          let hi = -1;
+          for (let k = items.length - 1; k >= 0; k--)
+            if (!items[k].planet) {
+              hi = k;
+              break;
+            }
+          if (pi >= 0 && hi >= 0) {
+            const pair = splitTree([items[hi], items[pi]]);
+            const rest = items.filter((_, k) => k !== hi && k !== pi);
+            rest.push({ node: pair, mass: pair.mass });
+            rest.sort((x, y) => y.mass - x.mass);
+            items.length = 0;
+            items.push(...rest);
+          }
+        }
+        let tree = splitTree(items);
+        const cfg = {
           rootA,
           ratio: [0.6, 2],
+          planetSep: [5, 300],
           minA: (node) =>
             2.5 *
             R_SUN_AU *
             leavesOf(node).reduce((s, l) => s + leafRadius(l), 0),
           ecc: starEcc,
-        });
+        };
+        // Stability pushes outer pairs far out. A system wider than 20000
+        // AU (about 0.1 pc) would not stay bound, so lay it out again.
+        for (let k = 0; k < 40; k++) {
+          layoutTree(tree, cfg);
+          if (tree.a === undefined || tree.a <= 20000) break;
+          cfg.rootA = Math.min(pickRootSep(m1), 3000);
+        }
+        // An ultra-wide planetary-mass companion, like COCONUTS-2 b (about
+        // 7500 AU from a red dwarf) or WD 0806-661 b (about 2500 AU from a
+        // white dwarf). It orbits the whole system far outside it.
+        let captured = false;
+        // a companion beyond 20000 AU would not stay bound, so a system
+        // whose inner pairs are too wide for a stable one gets none
+        const qFar = 10 / 1047;
+        const fits = !tree.a || stableA(tree.a, qFar / tree.mass, 0) <= 20000;
+        const wideOK = wide && fits;
+        if (n === 1 && !wideOK) return null;
+        if (wideOK) {
+          // A share of these are rogue planets captured later, so they get
+          // their own age and a more eccentric orbit. Capture simulations
+          // (Perets and Kouwenhoven 2012) give orbits at 100 AU and beyond
+          // with a thermal spread of eccentricities and random inclinations.
+          captured = Math.random() < o.capFrac;
+          let plAge = ageGyr;
+          if (captured) {
+            const younger =
+              ageGyr >= 0.05 && (ageGyr > 7 || Math.random() < 0.6);
+            plAge = younger
+              ? Math.pow(10, rand(-3, Math.log10(ageGyr / 10)))
+              : Math.min(13, ageGyr * rand(2, 6));
+          }
+          const pl = planetItem(planetMassJup(3, 13), plAge);
+          if (captured) pl.ageGyr = plAge;
+          const far = { leaf: pl, mass: pl.mass };
+          const inner = tree;
+          let a = Math.pow(
+            10,
+            captured ? rand(Math.log10(200), 4) : rand(Math.log10(1500), 4),
+          );
+          let eRaw = Math.sqrt(Math.random());
+          if (captured) while (eRaw < 0.3) eRaw = Math.sqrt(Math.random());
+          let e = Math.min(eRaw, captured ? 0.97 : 0.9);
+          // stable around the whole inner system, within 20000 AU
+          if (inner.a) {
+            const qq = far.mass / inner.mass;
+            a = Math.max(a, stableA(inner.a, qq, e));
+            if (a > 20000) {
+              a = 20000;
+              // lower e until the orbit is stable at that size
+              for (let k = 0; k < 80 && stableA(inner.a, qq, e) > a; k++)
+                e *= 0.9;
+            }
+          }
+          tree = {
+            kids: [inner, far].sort((x, y) => y.mass - x.mass),
+            mass: inner.mass + far.mass,
+            a,
+            e,
+          };
+          tree.P = Math.sqrt((a * a * a) / tree.mass);
+          hasPlanet = true;
+        }
         orientTree(tree, null);
-        return { tree, n, hasPlanet, ageGyr };
+        return { tree, n, hasPlanet, ageGyr, wide: wideOK, captured };
       }
 
       const specForSc = (c) =>
@@ -2307,12 +2450,17 @@
           items.push(planetItem(Math.max(0.7, first * rand(0.5, 1)), ageGyr));
         items.sort((x, y) => y.mass - x.mass);
         const tree = splitTree(items);
-        layoutTree(tree, {
+        const cfg = {
           rootA: Math.pow(10, rand(Math.log10(28), Math.log10(384))),
           ratio: [0.5, 0.9],
           minA: () => 5,
-          ecc: () => rand(0, 0.6),
-        });
+          ecc: planetEcc,
+        };
+        for (let k = 0; k < 40; k++) {
+          layoutTree(tree, cfg);
+          if (tree.a === undefined || tree.a <= 20000) break;
+          cfg.rootA = Math.pow(10, rand(Math.log10(28), Math.log10(384)));
+        }
         orientTree(tree, null);
         return tree;
       }
@@ -2321,12 +2469,41 @@
       // procedural ring system. Radii scale with the planet's radius.
       const sig3 = (n) => String(Number(Number(n).toPrecision(3)));
 
-      function ringsText(rkm) {
-        const inner = rkm * rand(1.3, 1.9);
-        const outer = Math.max(inner * 1.5, rkm * rand(2.5, 6.5));
-        const edge = inner + (outer - inner) * rand(0.15, 0.5);
+      // Largest ring radius Space Engine accepts, in km (1e9 km, about 6.68
+      // AU). The outer radius only reaches it if the edge radius does too,
+      // so a disc keeps its edge close to its outer radius.
+      const RING_CAP_KM = 1e9;
+
+      // Outer radius in km of the disc around a young planetary-mass object.
+      // Resolved discs around young brown dwarfs run from a few AU to about
+      // 70 AU (Ricci 2014), and J1407b's ring system reaches 0.6 AU
+      // (Mamajek 2012). This keeps planetary-mass discs near the small end:
+      // about 0.5 AU times the square root of the mass in Jupiter masses,
+      // varied over a factor of 16.
+      function discRadiusKm(massJup) {
+        return AU_KM * 0.5 * Math.sqrt(massJup) * Math.pow(10, rand(-0.5, 0.7));
+      }
+
+      // disc is true for a young planetary-mass object, which gets a wide
+      // protoplanetary-style disc, still inside the Hill limit and the cap.
+      function ringsText(rkm, maxOuter, discKm) {
+        const disc = discKm !== undefined;
+        const outer = disc
+          ? // a disc past the cap is trimmed to 60 to 100 percent of it, so
+            // capped discs do not all share one size
+            Math.min(
+              discKm > RING_CAP_KM ? RING_CAP_KM * rand(0.6, 1) : discKm,
+              maxOuter,
+            )
+          : Math.min(rkm * rand(2.5, 6.5), maxOuter);
+        const inner = Math.min(
+          rkm * (disc ? rand(1.5, 3) : rand(1.3, 1.9)),
+          outer / 1.5,
+        );
+        const edge =
+          inner + (outer - inner) * (disc ? rand(0.7, 0.95) : rand(0.15, 0.5));
         const mean = inner + (edge - inner) * rand(0.2, 0.6);
-        const dens = rand(0.5, 1);
+        const dens = disc ? rand(0.3, 0.8) : rand(0.5, 1);
         const j = (v, s) => sig3(clamp(v + rand(-s, s), 0, 1));
         const lines = [
           ["InnerRadius", inner],
@@ -2371,10 +2548,26 @@
         );
       }
 
-      function planetBlock(item, name, parent, link, ageGyr) {
+      function planetBlock(item, name, parent, link, sysAgeGyr) {
+        // a captured planet keeps its own age, and its heat follows it
+        const ageGyr = item.ageGyr ?? sysAgeGyr;
         const o = run.opts;
-        const ringOdds = ageGyr < 0.01 ? 0.3 : 0.1;
-        const rings = o.rings && Math.random() < ringOdds;
+        // under 10 Myr a planetary-mass object still has its disc
+        const young = ageGyr < 0.01;
+        const ringOdds = young ? 0.3 : 0.1;
+        // Rings need room. A planet within 1 AU of its partner, like a hot
+        // Jupiter, gets none. Elsewhere the ring edge must stay inside 30
+        // percent of the planet's Hill radius.
+        let maxOuter = Infinity;
+        if (link && link.kind === "orbit") {
+          const peri = link.rel * (1 - link.e);
+          maxOuter =
+            peri < 1
+              ? 0
+              : 0.3 * peri * AU_KM * Math.cbrt(item.mass / (3 * link.other));
+        }
+        const rings =
+          o.rings && Math.random() < ringOdds && maxOuter >= 2.2 * item.rkm;
         if (rings) run.counts.ringed++;
         return (
           `Planet "${name}"\n{\n` +
@@ -2383,9 +2576,17 @@
           `    MassJup             ${fmt(item.mj)}\n` +
           `    Radius              ${item.rkm}\n` +
           `    EndogenousHeating   ${heatK(item.mj, ageGyr)}\n` +
-          `    Age                 ${fmt(ageGyr)}\n` +
+          (item.ageGyr === undefined
+            ? ""
+            : `    Age                 ${fmt(item.ageGyr)}\n`) +
           linkText(link) +
-          (rings ? ringsText(item.rkm) : "") +
+          (rings
+            ? ringsText(
+                item.rkm,
+                maxOuter,
+                young ? discRadiusKm(item.mj) : undefined,
+              )
+            : "") +
           "}\n"
         );
       }
@@ -2432,14 +2633,32 @@
           ctx.planetOnly || node.kids.some((k) => k.leaf && k.leaf.planet);
         const tight = node.P * 365.25 < 10 && node.kids.every((k) => k.leaf);
         const sub = { ...ctx, tight };
-        let linkA;
+        let linkA = null;
         let linkB = null;
         if (pair) {
           const [ox, oy] = pairOrbits(node);
-          linkA = { kind: "orbit", orb: ox };
-          linkB = { kind: "orbit", orb: oy };
+          const [kx, ky] = node.kids;
+          linkA = {
+            kind: "orbit",
+            orb: ox,
+            rel: node.a,
+            e: node.e,
+            other: ky.mass,
+          };
+          linkB = {
+            kind: "orbit",
+            orb: oy,
+            rel: node.a,
+            e: node.e,
+            other: kx.mass,
+          };
         } else {
-          linkA = { kind: "binary", node };
+          // Space Engine misplaces the pair when a lone star carries the
+          // BinaryOrbit and its partner is a barycenter. In that case the
+          // barycenter carries it.
+          if (node.kids[0].leaf && !node.kids[1].leaf)
+            linkB = { kind: "binary", node };
+          else linkA = { kind: "binary", node };
         }
         emitTree(node.kids[0], nameA, parent, linkA, sub, out);
         emitTree(node.kids[1], nameB, parent, linkB, sub, out);
@@ -2481,6 +2700,8 @@
             jumbo: 0,
             ffp: 0,
             withPlanet: 0,
+            wide: 0,
+            captured: 0,
             ringed: 0,
           },
         };
@@ -2597,7 +2818,11 @@
           return;
         }
 
-        if (o.multi) {
+        const wide =
+          o.planets &&
+          ["M", "K", "G", "F", "WD"].includes(star.kind) &&
+          Math.random() < o.uwFrac;
+        if (o.multi || wide) {
           const evolved = EVOLVED.has(star.kind);
           let age = pickAge(o);
           if (o.age === null && !evolved && star.kind !== "BD")
@@ -2608,7 +2833,7 @@
             age = msLifetimeGyr(progenitorMass(star)) * rand(1.05, 1.3);
           if (star.kind === "BD")
             star = generateBrownDwarf(star.massSol / M_JUP_IN_MSUN, age);
-          const sys = makeStarSystem(star, age, o);
+          const sys = makeStarSystem(star, age, o, wide, !o.multi);
           if (sys) {
             const sysName = base + " System";
             run.bary.push(
@@ -2621,7 +2846,10 @@
               ),
             );
             run.sys.push(systemText(sys.tree, base, sysName, age, false));
-            run.counts[["", "", "binary", "triple", "quad"][sys.n]]++;
+            if (sys.n >= 2)
+              run.counts[["", "", "binary", "triple", "quad"][sys.n]]++;
+            if (sys.wide) run.counts.wide++;
+            if (sys.captured) run.counts.captured++;
             if (sys.hasPlanet) run.counts.withPlanet++;
             return;
           }
@@ -3104,6 +3332,8 @@
           jumboFrac: pre ? pre.jumboFrac : 0.15,
           multScale: pre ? pre.multScale : 1,
           subFrac: pre ? pre.subFrac : 0.06,
+          uwFrac: pre ? pre.uwFrac : 0.015,
+          capFrac: 0.3,
           rings: document.querySelector("#rings").checked,
         });
         let done = 0;
@@ -3174,7 +3404,7 @@
         const lines = [
           `Done. Generated ${sorted.length} systems and objects.`,
           `Single stars: ${c.single}. Binaries: ${c.binary}. Triples: ${c.triple}. Quadruples: ${c.quad}. JuMBO systems: ${c.jumbo}. Free-floating planets: ${c.ffp}.`,
-          `Systems with a planetary-mass member: ${c.withPlanet}. Planetary-mass objects with rings: ${c.ringed}.`,
+          `Systems with a planetary-mass member: ${c.withPlanet}. Planetary-mass objects with rings: ${c.ringed}. Ultra-wide planetary companions: ${c.wide}, of which captured: ${c.captured}.`,
           `Center: ${fmtNum(center.baseLy, 1)} ly (${fmtNum(center.baseLy / LY_PER_PC, 3)} pc) from the Sun, RA ${center.baseRA} h, Dec ${center.baseDec} deg.`,
           `Distance from the center: nearest ${fmtNum(near, 1)} ly, median ${fmtNum(mid, 1)} ly, farthest ${fmtNum(far, 1)} ly (${fmtNum(near / LY_PER_PC, 2)} pc, ${fmtNum(mid / LY_PER_PC, 2)} pc, ${fmtNum(far / LY_PER_PC, 2)} pc).`,
         ];
