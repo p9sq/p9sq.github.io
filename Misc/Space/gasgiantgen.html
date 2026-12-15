@@ -285,6 +285,20 @@
       #stale[hidden] {
         display: none;
       }
+      #clim {
+        margin-top: 12px;
+      }
+      #clim h2 {
+        font-size: 15px;
+        margin: 0 0 6px;
+      }
+      #tpcv {
+        width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 8px;
+        background: #0b0e16;
+      }
       #spheres {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -611,6 +625,10 @@
             <figcaption id="cap2">Under your star</figcaption>
           </figure>
         </div>
+        <section id="clim">
+          <h2>Climate profile</h2>
+          <canvas id="tpcv" width="880" height="500"></canvas>
+        </section>
         <section id="sys">
           <div class="sysbar">
             <h2>Orbit view</h2>
@@ -4996,8 +5014,145 @@ void main(){
         ["st", "bt", "t"],
       ];
 
+      // Temperature against pressure, with the condensation curves and the convective boundary
+      function drawTP(cl, bd) {
+        const cv = $("tpcv"),
+          c = cv.getContext("2d"),
+          W = cv.width,
+          H = cv.height,
+          L = 70,
+          R = 20,
+          T0 = 40,
+          B = 50;
+        c.clearRect(0, 0, W, H);
+        if (!cl) return;
+        const pts = cl.pf.pts;
+        let tmax = 0;
+        for (const q of pts) if (q.P <= 1000) tmax = Math.max(tmax, q.T);
+        tmax = Math.min(Math.ceil(tmax / 100) * 100, 4000);
+        const X = (t) => L + (W - L - R) * clamp(t / tmax, 0, 1),
+          Y = (p) => T0 + ((H - T0 - B) * (Math.log10(p) + 4)) / 7;
+        c.font = "13px system-ui,sans-serif";
+        c.fillStyle = "#97a0b5";
+        c.strokeStyle = "#262c3d";
+        c.lineWidth = 1;
+        for (let e = -4; e <= 3; e++) {
+          c.beginPath();
+          c.moveTo(L, Y(10 ** e));
+          c.lineTo(W - R, Y(10 ** e));
+          c.stroke();
+          c.textAlign = "right";
+          c.fillText(String(10 ** e), L - 8, Y(10 ** e) + 4);
+        }
+        const st = tmax > 1500 ? 500 : tmax > 600 ? 200 : 100;
+        for (let t = 0; t <= tmax; t += st) {
+          c.beginPath();
+          c.moveTo(X(t), T0);
+          c.lineTo(X(t), H - B);
+          c.stroke();
+          c.textAlign = "center";
+          c.fillText(String(t), X(t), H - B + 18);
+        }
+        c.textAlign = "center";
+        c.fillText("Temperature (K)", (W + L) / 2, H - 8);
+        c.save();
+        c.translate(16, (H + T0 - B) / 2);
+        c.rotate(-Math.PI / 2);
+        c.fillText("Pressure (bar)", 0, 0);
+        c.restore();
+        const cols = {
+          methane: "#7fc8ff",
+          ammonia: "#c9d6ff",
+          "ammonium hydrosulfide": "#e0b070",
+          water: "#6aa8ff",
+          silicate: "#e08060",
+        };
+        const curves = bd
+          ? [["silicate", 1750, 4e4, 1e9]]
+          : VAPOUR.filter((v) => v[4] < 400).map((v) => [
+              v[0],
+              v[4],
+              v[5],
+              v[6],
+            ]);
+        c.lineWidth = 1.5;
+        c.setLineDash([6, 4]);
+        for (const [n, T0c, LR, Tk] of curves) {
+          c.strokeStyle = cols[n];
+          c.beginPath();
+          let on = false;
+          for (let i = 0; i < 140; i++) {
+            const P = 10 ** (-4 + (7 * i) / 139),
+              a = 1 / T0c - Math.log(P * (n === "silicate" ? 1 : cl.m)) / LR,
+              tc = a > 1 / Tk ? 1 / a : Tk;
+            if (tc > tmax * 1.02) {
+              on = false;
+              continue;
+            }
+            if (!on) {
+              c.moveTo(X(tc), Y(P));
+              on = true;
+            } else c.lineTo(X(tc), Y(P));
+          }
+          c.stroke();
+        }
+        c.setLineDash([]);
+        const pc = cl.pf.pc;
+        c.lineWidth = 2.5;
+        for (const [from, to, col] of [
+          [0, pc || 1e9, "#f2f4fa"],
+          [pc || 1e9, 1e9, "#ffb454"],
+        ]) {
+          c.strokeStyle = col;
+          c.beginPath();
+          let on = false;
+          for (const q of pts) {
+            if (q.P < from || q.P > to || q.P > 1000) continue;
+            if (!on) {
+              c.moveTo(X(q.T), Y(q.P));
+              on = true;
+            } else c.lineTo(X(q.T), Y(q.P));
+          }
+          c.stroke();
+        }
+        if (bd && cl.pph) {
+          c.strokeStyle = "#97a0b5";
+          c.setLineDash([2, 3]);
+          c.beginPath();
+          c.moveTo(L, Y(cl.pph));
+          c.lineTo(W - R, Y(cl.pph));
+          c.stroke();
+          c.setLineDash([]);
+          c.textAlign = "left";
+          c.fillText("photosphere", L + 6, Y(cl.pph) - 5);
+        }
+        // Legend
+        let lx = L;
+        const ly = 20;
+        c.textAlign = "left";
+        const key = (col, txt, dash) => {
+          c.strokeStyle = col;
+          c.lineWidth = 2;
+          c.setLineDash(dash ? [6, 4] : []);
+          c.beginPath();
+          c.moveTo(lx, ly - 4);
+          c.lineTo(lx + 22, ly - 4);
+          c.stroke();
+          c.setLineDash([]);
+          c.fillStyle = "#c4cbdc";
+          c.fillText(txt, lx + 28, ly);
+          lx += 38 + c.measureText(txt).width;
+        };
+        key("#f2f4fa", "radiative");
+        if (pc) key("#ffb454", "convective");
+        for (const [n] of curves)
+          if (curves.length < 5 || n !== "ammonium hydrosulfide")
+            key(cols[n], n === "ammonium hydrosulfide" ? "NH4SH" : n, true);
+      }
+
       // Derived values panel
       function panel(d, p) {
+        drawTP(p.info.cl, p.info.bd);
         const rows = [];
         const g = (G * d.pm) / d.pr ** 2,
           I = p.info;
