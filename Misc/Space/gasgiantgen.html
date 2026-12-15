@@ -2141,6 +2141,185 @@
       }
 
       // Turn physical values into shader inputs and a status line
+      // Compact climate model. It has four parts. First, an analytic radiative-convective profile (Guillot 2010). Second, condensation
+      // levels that move with metallicity (Clausius-Clapeyron, anchored to the solar-composition temperatures in CFG.cond). Third,
+      // condensation-inhibited convection (Leconte et al. 2017): moist convection stops when the vapour mass fraction beats
+      // q_crit = RT / (varpi M_v L). Fourth, a jet scaling from the radiative response of the weather layer, U ~ sqrt(F cp / (4 sigma T^3)),
+      // which is anchored to Jupiter, Saturn and Neptune. Irradiated planets use a day-night thermal wind (Showman and Polvani 2011).
+      const SIGMA = 5.670374e-8;
+      const VAPOUR = [
+        // name, latent heat J/kg, molar mass kg/mol, solar mass mixing ratio, T at 1 bar for solar abundance, L/R in K, critical T in K
+        ["methane", 5.5e5, 0.016, 3.2e-3, 80, 1060, 190],
+        ["ammonia", 1.37e6, 0.017, 8.5e-4, 140, 2800, 405],
+        ["ammonium hydrosulfide", 1.5e6, 0.051, 1.8e-3, 215, 9200, 400],
+        ["water", 2.5e6, 0.018, 4.5e-3, 255, 5400, 647],
+      ];
+      function tpProfile(tint, teq, g, kap, gam, nab) {
+        const pts = [];
+        for (let i = 0; i < 140; i++) {
+          // Opacity grows with pressure (collision-induced absorption), so deep layers turn convective
+          const P = Math.pow(10, -4 + (8 * i) / 139),
+            tau = ((kap * P * 1e5) / g) * (1 + P / 4),
+            e = Math.exp(-gam * tau * 1.7321);
+          const t4 =
+            0.75 * tint ** 4 * (2 / 3 + tau) +
+            0.75 *
+              teq ** 4 *
+              (2 / 3 +
+                1 / (gam * 1.7321) +
+                (gam / 1.7321 - 1 / (gam * 1.7321)) * e);
+          pts.push({ P, T: Math.sqrt(Math.sqrt(t4)) });
+        }
+        // The convective zone starts where the radiative gradient first beats the adiabat, and follows the adiabat below
+        let ic = pts.length;
+        for (let i = 1; i < pts.length; i++)
+          if (
+            Math.log(pts[i].T / pts[i - 1].T) /
+              Math.log(pts[i].P / pts[i - 1].P) >
+            nab
+          ) {
+            ic = i;
+            break;
+          }
+        for (let i = ic; i < pts.length; i++)
+          pts[i].T = pts[ic - 1].T * Math.pow(pts[i].P / pts[ic - 1].P, nab);
+        return { pts, pc: ic < pts.length ? pts[ic - 1].P : null };
+      }
+      function tAt(pf, P) {
+        const f = ((Math.log10(P) + 4) / 8) * 139,
+          i = clamp(Math.floor(f), 0, 138),
+          w = clamp(f - i, 0, 1);
+        return pf.pts[i].T * (1 - w) + pf.pts[i + 1].T * w;
+      }
+      const climRef = {};
+      function climBuild(tint, teq, g, mu, m, bd) {
+        const nab = 0.29,
+          kap = 1e-3 * Math.pow(clamp(m, 0.3, 50), 0.5),
+          gam = 0.4 + 1.6 * sstep(2000, 2600, teq);
+        const pf = tpProfile(tint, teq, g, kap, gam, nab),
+          t1 = tAt(pf, 1),
+          rs = 8314 / mu,
+          cp = rs / nab;
+        // Moist convection: the strongest vapour whose cloud base lies inside the convective zone
+        const bases = [];
+        let act = 0,
+          dom = null;
+        if (!bd)
+          for (const [n, L, Mv, q0, T0, LR, Tk] of VAPOUR) {
+            const tc = (P) => {
+              const a = 1 / T0 - Math.log(P * m) / LR;
+              return a > 1 / Tk ? 1 / a : Tk;
+            };
+            let pb = null;
+            for (let i = pf.pts.length - 1; i >= 0; i--)
+              if (pf.pts[i].T < tc(pf.pts[i].P)) {
+                pb = pf.pts[i];
+                break;
+              }
+            if (!pb || pb.P > 300 || pb.T >= Tk) continue;
+            const q = Math.min(q0 * m, 0.5),
+              vp = (Mv - mu / 1000) / Mv,
+              qc = rs * 0 + (8.314 * pb.T) / (vp * Mv * L);
+            const inh = q > qc,
+              inCz = pf.pc != null && pb.P >= pf.pc;
+            const a = inCz
+              ? clamp((L * q) / (cp * pb.T) / 0.009, 0, 1.6) * (inh ? 0.3 : 1)
+              : 0;
+            bases.push({ n, P: pb.P, T: pb.T, q, qc, inh, a });
+            if (a > act) {
+              act = a;
+              dom = n;
+            }
+          }
+        return {
+          pf,
+          t1,
+          rs,
+          cp,
+          nab,
+          bases,
+          act,
+          dom,
+          idx: (tint * tint) / Math.pow(t1, 1.5) / Math.sqrt(mu),
+        };
+      }
+      function climRefGet(k) {
+        if (!climRef[k]) {
+          const r = {
+            J: [100, 110, 24.8, 3],
+            S: [78, 81, 10.4, 10],
+            N: [53, 46, 11.2, 55],
+          }[k];
+          climRef[k] = climBuild(r[0], r[1], r[2], 2.3, r[3], false);
+        }
+        return climRef[k];
+      }
+      function climate(d, cls, Te, bd, g, U0, om) {
+        const mu = bd ? 2.3 : CFG.mu[cls.c],
+          m = bd ? 1 : metEnh(d);
+        const C = climBuild(
+          bd ? Te : Math.max(d.pi, 28),
+          bd ? 0 : d.pt,
+          g,
+          mu,
+          m,
+          bd,
+        );
+        const J = climRefGet("J"),
+          S = climRefGet("S"),
+          N = climRefGet("N");
+        const actN = bd ? 1 : C.act / J.act;
+        // Jet speed relative to the nearest Solar System analogue
+        const refIdx =
+          cls.c === "gas"
+            ? Math.exp(
+                Math.log(S.idx) +
+                  (Math.log(J.idx) - Math.log(S.idx)) * sstep(90, 125, Te),
+              )
+            : N.idx;
+        let um = bd
+          ? 1
+          : clamp(C.idx / refIdx, cls.c === "gas" ? 0.7 : 0.8, 1.5);
+        // Hot irradiated planets: a day-night thermal wind sets the speed, limited by the radiative time at 0.1 bar
+        let uth = 0;
+        if (!bd && Te > 900) {
+          const T = tAt(C.pf, 0.1),
+            tr = (1e4 * C.cp) / (g * 4 * SIGMA * T ** 3);
+          uth = U0;
+          for (let i = 0; i < 4; i++)
+            uth = Math.sqrt((C.rs * T) / (1 + (tr * uth) / (d.pr * 1)));
+          um =
+            um * (1 - sstep(900, 1800, Te)) +
+            clamp(uth / U0, 0.6, 1.6) * sstep(900, 1800, Te);
+        }
+        // Brown dwarfs: patchy clouds appear where the silicate cloud base sits near the photosphere (Showman and Kaspi 2013, Tremblin 2016)
+        let patch = 0,
+          pph = 0,
+          pbs = 0;
+        if (bd) {
+          pph = (2 * g) / (3 * 1e-3) / 1e5;
+          const LR = 4.0e4,
+            T0 = 1750,
+            tc = (P) => 1 / (1 / T0 - Math.log(P) / LR);
+          let pb = null;
+          for (let i = C.pf.pts.length - 1; i >= 0; i--)
+            if (C.pf.pts[i].T < tc(C.pf.pts[i].P)) {
+              pb = C.pf.pts[i];
+              break;
+            }
+          pbs = pb ? pb.P : 0;
+          patch = pb ? Math.exp(-Math.pow(Math.log(pb.P / pph) / 2, 2)) : 0;
+        }
+        // Rossby deformation radius at 45 degrees from the stratification near 1 bar
+        const i1 = clamp(Math.round(((0 + 4) / 8) * 139), 1, 138),
+          gr =
+            Math.log(C.pf.pts[i1 + 1].T / C.pf.pts[i1 - 1].T) /
+            Math.log(C.pf.pts[i1 + 1].P / C.pf.pts[i1 - 1].P);
+        const N2 = Math.max(((g * g) / (C.cp * C.t1)) * (1 - gr / C.nab), 1e-6),
+          H = (C.rs * C.t1) / g;
+        const ld = (Math.sqrt(N2) * H) / (2 * om * Math.SQRT1_2);
+        return { ...C, actN, um, uth, patch, pph, pbs, ld, m };
+      }
       function makeParams(d, seed) {
         // Orbit position (optional orbital parameters only): distance sets the heating now, and the season sets which hemisphere is in summer
         let sea = 0,
@@ -2225,11 +2404,14 @@
         const prot = d.pw / 3600;
         const om = (2 * Math.PI) / d.pw;
         // Brown dwarf jets: Showman and Kaspi 2013 predict 10 to 300 m/s. Luhman 16 light curves suggest faster, so the top of that range is used and it grows with Teff.
-        const U = bd
+        const U0 = bd
           ? 150 + 150 * sstep(900, 1800, Te)
           : (CFG.wind[cls.c] +
               (cls.c === "gas" ? 100 * (1 - sstep(90, 125, Te)) : 0)) *
             (1 + 20 * sstep(900, 1800, Te));
+        // The climate model scales the calibrated jet speed and sets how much moist convection feeds storms
+        const cl = climate(d, cls, Te, bd, g, U0, om);
+        const U = U0 * cl.um;
         const nbRaw = Math.sqrt((2 * om * d.pr) / U);
         const tl = !!d.tl;
         const k = bd ? 0 : d.ag - refAlbedo(Te);
@@ -2442,7 +2624,13 @@
           slow: 0,
           locked: 0,
         }[reg];
-        const nv = bdx || (cls.c === "gas" && Te < 110) ? 0 : nvR;
+        // Gas giants whose moist convection is shut off have no storms to merge into large vortices
+        const nv =
+          bdx ||
+          (cls.c === "gas" && Te < 110) ||
+          (cls.c === "gas" && cl.actN < 0.2)
+            ? 0
+            : nvR;
         const cc = { gas: 1, ice: 0.5, mini: 0.4 }[cls.c];
         let con =
           cc *
@@ -2450,6 +2638,8 @@
           (0.45 + 0.55 * clamp(d.pi / 50, 0, 1));
         if (cls.c === "mini") con *= 1 - 0.6 * soot;
         con *= 1 - 0.6 * puff;
+        const mf = bdx ? 1 : 0.3 + 0.7 * clamp(cl.actN, 0, 1);
+        con *= 0.7 + 0.3 * clamp(cl.actN, 0, 1);
         // Slow rotators with Rossby number near 1 have few, broad bands and a wide tropical zone
         const ro = 1 / (nbRaw * nbRaw);
         const sl = tl ? 0 : sstep(0.1, 1, ro);
@@ -2478,9 +2668,10 @@
         const ovB = { gas: 0.8, ice: 0.12, mini: 0.1 }[cls.c];
         // Patchy clouds peak at the L/T transition near 1300 K
         const ov = bdx
-          ? (0.12 + 0.35 * Math.exp(-(((Te - 1300) / 300) ** 2))) *
+          ? (0.12 + 0.35 * cl.patch) *
             { fast: 1, medium: 0.6, slow: 0.2, locked: 0.3 }[reg]
-          : ovB *
+          : mf *
+            ovB *
             (cls.c === "gas" ? 0.1 + 0.9 * sstep(90, 118, Te) : 1) *
             { fast: 1, medium: 0.6, slow: 0.2, locked: 0.3 }[reg] *
             (Te > 1000 ? 0.3 : 1);
@@ -2663,7 +2854,8 @@
             sstep(8, 13, nbRaw) *
             sstep(85, 110, Te) *
             (1 - sstep(260, 330, Te)) *
-            (1 - sstep(1.4, 1.8, S));
+            (1 - sstep(1.4, 1.8, S)) *
+            sstep(0.2, 0.6, cl.actN);
         if (hq < 0.3) hq = 0;
         const hm = clamp(Math.round(0.55 * nbRaw), 6, 16),
           hl = clamp(2.5 / nbRaw, 0.06, 0.2);
@@ -2704,6 +2896,7 @@
             sstep(8, 12, nbRaw) *
             sstep(0.2, 0.6, feed) *
             sstep(0.1, 0.4, act) *
+            sstep(0.2, 0.6, cl.actN) *
             (1 - 0.7 * clamp(tau / 1.5, 0, 1));
           if (gt < 0.25) gt = 0;
         }
@@ -2769,6 +2962,34 @@
           status += "\nPatchy clouds expected at the L/T transition.";
         if (!bd && d.sz != null)
           status += `\nMetallicity: star [Fe/H] ${fmt(d.sz)} gives about ${+metEnh(d).toPrecision(2)} times solar in the planet.`;
+        {
+          const dp = (x) =>
+            x < 0.1
+              ? +x.toPrecision(1)
+              : x < 10
+                ? +x.toFixed(1)
+                : Math.round(x);
+          status += `\nClimate: ${cl.pf.pc ? "convective below " + dp(cl.pf.pc) + " bar" : "radiative to 10000 bar"}, ${Math.round(cl.t1)} K at 1 bar, deformation radius ${Math.round(cl.ld / 1e3)} km.`;
+          if (bd)
+            status += cl.pbs
+              ? ` Silicate cloud base at ${dp(cl.pbs)} bar, photosphere near ${dp(cl.pph)} bar, ${cl.patch > 0.5 ? "so the deck breaks into patches" : cl.pbs < cl.pph ? "so the deck sits in the photosphere" : "so the deck hides below the photosphere"}.`
+              : "";
+          else if (cl.bases.length && !cloudless) {
+            status += `\nCloud bases: ${cl.bases.map((b) => b.n.replace("ammonium hydrosulfide", "NH4SH") + " " + dp(b.P) + " bar").join(", ")}.`;
+            const dm = cl.bases.find((b) => b.n === cl.dom),
+              ih = cl.bases.filter((b) => b.inh);
+            status += dm
+              ? ` Moist convection runs on ${dm.n}${cl.actN < 0.5 ? " but stays weak" : ""}.`
+              : " No condensate sits in the convective zone, so moist convection stays off.";
+            if (ih.length)
+              status += ` ${ih
+                .map((b) => b.n)
+                .join(" and ")
+                .replace(/^./, (c) =>
+                  c.toUpperCase(),
+                )} exceed${ih.length > 1 ? "" : "s"} the critical abundance (${dp(ih[0].q * 100)} against ${dp(ih[0].qc * 100)} percent by mass for ${ih[0].n}), which blocks overturning convection there.`;
+          }
+        }
         if (puff > 0.3)
           status += `\nSuper-puff: density ${+rho.toPrecision(2)} g/cm3. Thick haze at high altitude mutes bands and storms.`;
         else if (!bd && rho < 0.5)
@@ -2835,6 +3056,7 @@
           so,
           status,
           info: {
+            cl,
             sud: !bd && cls.c === "gas" ? sudarsky(Te) : null,
             bd,
             Te,
@@ -4812,6 +5034,14 @@ void main(){
         add("Wind speed used", fmt(I.U) + " m/s");
         add("Rossby number", fmt(ro));
         add("Rhines band count", fmt(I.nbRaw));
+        if (I.cl) {
+          add("Deformation radius", fmt(I.cl.ld / 1e3) + " km");
+          add("Temperature at 1 bar", fmt(I.cl.t1) + " K");
+          add(
+            "Convective boundary",
+            I.cl.pf.pc ? fmt(I.cl.pf.pc) + " bar" : "none above 10000 bar",
+          );
+        }
         add("Rotation regime", I.reg);
         add("Cloud deck", I.deck);
         if (d.pa) add("Semimajor axis", fmt(d.pa / AU) + " AU");
