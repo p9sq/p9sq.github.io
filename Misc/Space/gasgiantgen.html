@@ -830,8 +830,8 @@
           temperature and radius, and the brown dwarf colours and clouds. A tick
           box lets you mark the object as planet-formed instead. GJ 504 b is the
           case in point. Its mass fits 20 to 30 Jupiter masses with a
-          metallicity of [M/H] near 0.67, which tentatively supports planet-like
-          formation (JWST-TST High Contrast study).
+          metallicity of [Fe/H] near 0.67, which tentatively supports
+          planet-like formation (JWST-TST High Contrast study).
         </p>
         <p>
           The composition list covers 60 or more species. Atoms and ions of 24
@@ -1152,6 +1152,7 @@
           d: 1,
           bd: 1,
         },
+        { id: "bz", g: "p", n: "Metallicity [Fe/H], Sun is 0", fh: 1, bd: 1 },
       );
       FIELDS.splice(
         FIELDS.findIndex((f) => f.id === "st") + 1,
@@ -2274,7 +2275,7 @@
       }
       function climate(d, cls, Te, bd, g, U0, om) {
         const mu = bd ? 2.3 : CFG.mu[cls.c],
-          m = bd ? 1 : metEnh(d);
+          m = metEnh(d);
         const C = climBuild(
           bd ? Te : Math.max(d.pi, 28),
           bd ? 0 : d.pt,
@@ -2315,7 +2316,7 @@
           pph = 0,
           pbs = 0;
         if (bd) {
-          pph = (2 * g) / (3 * 1e-3) / 1e5;
+          pph = (2 * g) / (3 * 1e-3 * Math.pow(clamp(m, 0.3, 50), 0.5)) / 1e5;
           const LR = 4.0e4,
             T0 = 1750,
             tc = (P) => 1 / (1 / T0 - Math.log(P) / LR);
@@ -2542,10 +2543,17 @@
         }
         // Star [Fe/H] shifts the planet metallicity by dz dex. More metals add opacity and lower the albedo (Cahoy et al. 2010),
         // and more carbon, sulfur and nitrogen feed the chromophores.
-        const dz = bd ? 0 : 0.3 * (d.sz || 0);
+        const dz = bd ? 0.5 * (d.bz || 0) : 0.3 * (d.sz || 0);
         if (dz) {
           const br = 1 - (cloudless ? 0.6 : 0.35) * dz;
           pal = pal.map((c) => c.map((x) => clamp(x * br, 0, 1)));
+          // Metal-rich dwarfs look redder and metal-poor ones bluer, because metals absorb at short wavelengths
+          if (bd)
+            pal = pal.map((c) => [
+              clamp(c[0] * (1 + 0.15 * dz), 0, 1),
+              c[1],
+              clamp(c[2] * (1 - 0.15 * dz), 0, 1),
+            ]);
           str = clamp(str * Math.pow(10, dz), 0, 0.7);
         }
         // Keep each palette row's own contrast and move its hue toward the scheme
@@ -2982,6 +2990,8 @@
           status += `\nSelf-luminous, no host star. ${fmt(mjb)} Jupiter masses, radius ${fmt(d.pr / E.Rj)} Jupiter radii, age ${fmt(d.ae / GYR)} Gyr.`;
         if (bd && Te >= 1200 && Te < 1400)
           status += "\nPatchy clouds expected at the L/T transition.";
+        if (bd && d.bz)
+          status += `\nMetallicity: [Fe/H] ${fmt(d.bz)}, ${+Math.pow(10, d.bz).toPrecision(2)} times solar. ${d.bz > 0 ? "More metal opacity gives a darker, redder disc." : "Less metal opacity gives a brighter, bluer disc."}`;
         if (!bd && d.sz != null)
           status += `\nMetallicity: star [Fe/H] ${fmt(d.sz)} gives about ${+metEnh(d).toPrecision(2)} times solar in the planet.`;
         {
@@ -4590,6 +4600,7 @@ void main(){
       // The star to planet link is weak in the data (Teske et al. 2019 find no clear correlation), so the coupling stays small.
       // Cool super-puffs use 10 times solar. JWST finds Kepler-51d likely has 1 to 10 times solar, because its scale height is large.
       const metEnh = (d) => {
+        if (d.bd) return Math.pow(10, d.bz || 0);
         const Te = Math.pow((d.pt || 0) ** 4 + (d.pi || 0) ** 4, 0.25),
           rho = d.pm / ((4 / 3) * Math.PI * d.pr ** 3) / 1000;
         const pd =
@@ -5555,7 +5566,9 @@ void main(){
       build();
       $("form").addEventListener("input", (e) => {
         if (
-          !["preset", "seed", "f_sz", "f_sg", "f_pk"].includes(e.target.id) &&
+          !["preset", "seed", "f_sz", "f_sg", "f_pk", "f_bz"].includes(
+            e.target.id,
+          ) &&
           e.target.id !== "res" &&
           e.target.id !== "aspect"
         )
