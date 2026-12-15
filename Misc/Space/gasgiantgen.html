@@ -2861,7 +2861,9 @@
           ssw = 0,
           sLen = 0,
           sHgt = 0,
-          gt = 0;
+          gt = 0,
+          tf = 0,
+          ta = 0;
         // Equatorial hot spots and plumes: the two branches of a trapped Rossby wave (Showman and Dowling 2000, Choi 2013).
         // It needs fast rotation, many bands (a narrow equatorial waveguide), an eastward jet that is not too wide (Saturn is too wide),
         // and an ammonia deck that dry downwelling clears. The wave number follows the guide width, 11 on Jupiter.
@@ -2910,6 +2912,8 @@
           sHgt = 2 * sb * 57.2958;
           // The tail is dark belt gas drawn out of the spot's northwest. It needs a banded flow that feeds the belt, convective storms that
           // stir that corner (small-storm feed and internal heat) and thin haze (Simon 2014, Sanchez-Lavega 2018).
+          tf = feed;
+          ta = act;
           gt =
             sstep(8, 12, nbRaw) *
             sstep(0.2, 0.6, feed) *
@@ -2969,7 +2973,7 @@
         if (sk === 1 && !cloudless)
           status += gt
             ? ` A dark tail trails from the spot's northwest.`
-            : ` No tail: ${nbRaw < 10 ? "too few bands feed the belt" : feed < 0.5 ? "too few small storms stir the northwest" : act < 0.3 ? "too little internal heat for convection" : "haze mutes the belt"}.`;
+            : ` No tail: ${nbRaw < 10 ? "too few bands feed the belt" : tf < 0.5 ? "too few small storms stir the northwest" : ta < 0.3 ? "too little internal heat for convection" : "haze mutes the belt"}.`;
         if (hq)
           status += `\nEquatorial Rossby wave: ${hm} hot spots with bright plumes between them.`;
         else if (!bdx && cls.c === "gas" && !cloudless)
