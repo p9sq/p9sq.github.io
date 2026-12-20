@@ -39,6 +39,7 @@ const VOL_FACTOR = {
   custom: EARTH_VOL,
   iceGiant: ICE_VOL,
   youngGiant: JUP_VOL,
+  megaEarth: EARTH_VOL,
   // Moons, asteroids, transit radii and hot Jupiters stay at 1. Their anchors are
   // mean radii of near-spherical bodies, or tidally locked.
 };
@@ -132,6 +133,9 @@ const COMPOSITIONS = {
   },
   iceGiant: {
     label: "Ice giant (Uranus/Neptune-like)",
+    // Checked against the Müller et al. (2024) volatile-rich relation, R = 0.56 M^0.67.
+    // It gives Uranus 16% low and Neptune 3% low, so the fit below stays. Uranus and
+    // Neptune do not follow one mass-radius trend, because Uranus is lighter and larger.
     // Power law R = scale * M^exponent.
     // Exponent 0.20 is an empirical least-squares fit to the Lopez & Fortney (2014)
     // cold theoretical grid at 10% H/He envelope fraction across 10–30 M_E (anchor
@@ -239,17 +243,19 @@ const COMPOSITIONS = {
     exponent: 1 / 3,
     densityGcm3: 0.55,
   },
+  megaEarth: {
+    // Seager et al. (2007) fit for cold solid planets. Handled in seagerRadius(),
+    // the composition comes from MEGA_COMPS.
+    label: "Mega-Earth (solid planet above 10 M_Earth, Seager et al. 2007)",
+  },
   empiricalRocky: {
-    // Otegi, Bouchy and Helled (2020), fitted to transiting planets denser than
-    // 3.3 g/cm³. The rocky population ends near 25 M_E.
-    label: "Empirical rocky (Otegi et al. 2020, R = 1.03 M^0.29)",
+    // Source chosen at run time, see EMP_SOURCES and setEmpiricalSource().
+    label: "Empirical rocky",
     scale: 1.03,
     exponent: 0.29,
   },
   empiricalSubNeptune: {
-    // Same paper, planets below 3.3 g/cm³ (volatile-rich). Fitted up to 120 M_E,
-    // and the paper suggests 5 M_E as the lower limit.
-    label: "Empirical sub-Neptune (Otegi et al. 2020, R = 0.70 M^0.63)",
+    label: "Empirical sub-Neptune",
     scale: 0.7,
     exponent: 0.63,
   },
@@ -279,24 +285,135 @@ const TYPE_KEYS = [
   "custom", // keeps its number, new options go after it
   "empiricalRocky",
   "empiricalSubNeptune",
+  "megaEarth",
 ];
 
-// Mass range of each empirical fit in M_Earth
-const EMPIRICAL_RANGE = {
-  empiricalRocky: [0, 25],
-  empiricalSubNeptune: [5, 120],
+// Empirical mass-radius relations, R = scale * M^exponent (R_Earth, M_Earth).
+// Otegi et al. (2020) split planets by density at 3.3 g/cm³ (M < 120 M_E).
+// Müller et al. (2024) split by mass: small planets below 4.37 M_E, volatile-rich
+// planets from 4.37 to 127 M_E, giants above (R = 18.6 M^-0.06, use Gas giant).
+// Neither paper publishes an intrinsic scatter. Both only say the rocky group
+// scatters less than the volatile-rich group.
+const EMP_SOURCES = {
+  otegi: {
+    name: "Otegi et al. 2020",
+    overlap: true,
+    rocky: { scale: 1.03, exponent: 0.29, range: [0, 25] },
+    sub: { scale: 0.7, exponent: 0.63, range: [5, 120] },
+  },
+  muller: {
+    name: "Müller et al. 2024",
+    overlap: false,
+    rocky: { scale: 1.02, exponent: 0.27, range: [0, 4.37] },
+    sub: { scale: 0.56, exponent: 0.67, range: [4.37, 127] },
+  },
 };
 
-// The two fits overlap between 5 and 25 M_E, and density decides which one applies
+// Mass range of each empirical fit in M_Earth, set by setEmpiricalSource()
+const EMPIRICAL_RANGE = {};
+let empSource = "otegi";
+
+function setEmpiricalSource(id) {
+  const src = EMP_SOURCES[id];
+  if (!src) return false;
+  empSource = id;
+  const pairs = [
+    ["empiricalRocky", src.rocky, "Empirical rocky"],
+    ["empiricalSubNeptune", src.sub, "Empirical sub-Neptune"],
+  ];
+  for (const [key, fit, name] of pairs) {
+    COMPOSITIONS[key].scale = fit.scale;
+    COMPOSITIONS[key].exponent = fit.exponent;
+    COMPOSITIONS[key].label =
+      `${name} (${src.name}, R = ${fit.scale} M^${fit.exponent})`;
+    EMPIRICAL_RANGE[key] = fit.range;
+  }
+  return true;
+}
+setEmpiricalSource("otegi");
+
+// Otegi fits overlap between 5 and 25 M_E, and density decides which one applies
 function empiricalNote(key, mass) {
   const [lo, hi] = EMPIRICAL_RANGE[key];
   if (mass >= lo && mass <= hi) {
-    return mass >= 5 && mass <= 25
+    return EMP_SOURCES[empSource].overlap && mass >= 5 && mass <= 25
       ? `Note: rocky and sub-Neptune planets overlap at 5–25 M_Earth. Rocky applies above 3.3 g/cm³, sub-Neptune below.`
       : null;
   }
   return `Warning: ${mass} M_Earth is outside the fitted range (${lo}–${hi} M_Earth). Result is an extrapolation.`;
 }
+
+// ---------------------------------------------------------------------------
+// MEGA-EARTH: Seager et al. (2007), cold solid planets
+// log10(R/r1) = k1 + (1/3) log10(M/m1) - k2 (M/m1)^k3
+// Table 4 of the paper. The generic k values for differentiated planets fit to 1%
+// for M/m1 < 4, so up to about 26 M_Earth for the iron-silicate mixtures.
+// The paper's table prints the iron fractions the wrong way round relative to its
+// text. The text sets the Earth-like planet at 32.5% iron and the Mercury-like one
+// at about 70%. The r1 values below follow the physics: more iron gives a smaller r1.
+// The Earth-like fit gives 0.97 R_Earth at 1 M_Earth (the paper says within 3%).
+// Check against Kepler-145b (37.1 M_E, 2.65 R_E): the Earth-like fit gives 2.44 R_E.
+// ---------------------------------------------------------------------------
+const SEAGER_GENERIC = [-0.20945, 0.0804, 0.394];
+const MEGA_COMPS = {
+  earthlike: {
+    name: "Earth-like (32.5% iron core, silicate mantle)",
+    k: SEAGER_GENERIC,
+    m1: 6.41,
+    r1: 3.19,
+  },
+  ironrich: {
+    name: "Iron-rich (about 70% iron, Mercury-like)",
+    k: SEAGER_GENERIC,
+    m1: 6.41,
+    r1: 2.84,
+  },
+  silicate: {
+    name: "Pure silicate (MgSiO3, no core)",
+    k: [-0.209594, 0.0799, 0.413],
+    m1: 10.55,
+    r1: 3.9,
+  },
+};
+const MEGA_IDS = ["earthlike", "ironrich", "silicate"];
+let megaComp = MEGA_COMPS.earthlike;
+
+function seagerRadius(mass, c = megaComp) {
+  const ms = mass / c.m1;
+  const logRs = c.k[0] + Math.log10(ms) / 3 - c.k[1] * Math.pow(ms, c.k[2]);
+  return c.r1 * Math.pow(10, logRs);
+}
+
+// Radius rises with mass to about 300 M_Earth, so bisection finds the mass
+function seagerMass(radiusEarth, c = megaComp) {
+  let lo = 0.01;
+  let hi = 250;
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hi) / 2;
+    if (seagerRadius(mid, c) < radiusEarth) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+function megaNote(mass) {
+  const ms = mass / megaComp.m1;
+  if (mass < 10) {
+    return `Warning: ${mass} M_Earth is below the Mega-Earth range (10 M_Earth and up). Rocky covers Earth-size and super-Earth planets.`;
+  }
+  if (mass > 40) {
+    return `Warning: ${mass} M_Earth is above the Seager fit range (about 17–40 M_Earth depending on composition). Result is an extrapolation.`;
+  }
+  if (ms > 4) {
+    return `Note: above M/m1 = 4 (${megaComp.m1 * 4} M_Earth) the fit loses its 1% accuracy.`;
+  }
+  return null;
+}
+
+const MEGA_RISK_NOTE =
+  "Note: this assumes a fully solid planet. Kepler-10c shows the risk. Dumusque 2014 gave 17.2 M_Earth\n" +
+  "      and 7.1 g/cm³, Weiss 2016 gave 14.0 M_Earth, and Rajpaul 2017 gave 7.4 M_Earth and 3.1 g/cm³,\n" +
+  "      which points to a volatile-rich planet. Check the mass before you call a planet a Mega-Earth.";
 
 const rl = readline.createInterface({
   input: process.stdin,
@@ -423,6 +540,10 @@ function massToRadius(key, mass) {
       r = Math.max(7.5, Math.min(15.0, r));
       break;
 
+    case "megaEarth":
+      r = seagerRadius(mass);
+      break;
+
     case "rockyAsteroid":
     case "icyAsteroid":
       // Constant-density sphere: R = scale * M^(1/3). No gravity compression.
@@ -502,6 +623,15 @@ function radiusToMass(key, radiusEarth) {
       break;
     }
 
+    case "megaEarth": {
+      mass = seagerMass(radiusEarth);
+      warning =
+        radiusEarth > seagerRadius(249)
+          ? `Warning: ${radiusEarth} R_Earth is larger than a solid planet of 250 M_Earth reaches. It needs a volatile envelope, so try Mini-Neptune.`
+          : megaNote(mass);
+      break;
+    }
+
     case "empiricalRocky":
     case "empiricalSubNeptune": {
       mass = Math.pow(radiusEarth / comp.scale, 1 / comp.exponent);
@@ -572,8 +702,9 @@ const VARIATION_SIGMA = {
   icyBody: 0.07,
   rockyIcy: 0.06,
   carbonia: 0.05,
-  empiricalRocky: 0.05, // estimates, the paper gives no scatter per planet
+  empiricalRocky: 0.05, // estimates, neither paper publishes an intrinsic scatter
   empiricalSubNeptune: 0.1,
+  megaEarth: 0.06, // radius spread between the Earth-like and iron-rich fits
   predIcy: 0.07,
   miniNeptune: 0.1,
   iceGiant: 0.11,
@@ -599,8 +730,8 @@ function randNormal() {
 
 // Prompt to optionally apply Gaussian random variation to a nominal radius.
 // onDone(variedRE, variedKm) is called with either the original or varied values.
-function applyVariation(key, nominalRE, massEarth, onDone) {
-  const sigma = VARIATION_SIGMA[key] ?? 0.08;
+function applyVariation(key, nominalRE, massEarth, onDone, sigmaOverride) {
+  const sigma = sigmaOverride ?? VARIATION_SIGMA[key] ?? 0.08;
   const pct = (sigma * 100).toFixed(0);
   rl.question(
     `\nApply random variation? (±${pct}% 1σ — Enter to skip, y to apply): `,
@@ -623,17 +754,26 @@ function applyVariation(key, nominalRE, massEarth, onDone) {
 }
 
 // ---------------------------------------------------------------------------
-// Young gas giant internal luminosity — calibrated to Baraffe et al. (2003)
+// Young gas giant internal luminosity
+// L = L_JUP_INT * (M / M_Jup)^1.97 * (t / 4.56 Gyr)^-1.3
+// Anchors:
+//   Jupiter, 4.56 Gyr: internal flux 7.485 W/m² (Li et al. 2018), over the 1-bar
+//     surface of 69911 km. Gives 1.2e-9 L_Sun and Tint 106 K.
+//   Time exponent 1.3: Linder et al. (2019) post-formation luminosity of a Jupiter
+//     at 3 Myr is 1.378e4 times Jupiter's, which fixes the slope at 1.30.
+//   beta Pic b, 12.7 M_Jup, 23 Myr: log L = -3.78 (Morzinski et al. 2015). Model -3.76.
+//   GJ 504 b, 25 M_Jup, 4.5 Gyr: log L = -6.13 (Skemer et al. 2016). Model -6.16.
+// The mass exponent 1.97 is the best fit to the two imaged planets. Luminosity is good
+// to about 15%, so Tint is good to about 4%. Saturn comes out 3 times too dim because
+// the model has no helium rain heating. Below about 5 Myr the law no longer holds.
+// The earlier fit ran 600 times too bright for a 4.6 Gyr Jupiter (500 K instead of 106 K).
 // ---------------------------------------------------------------------------
+const L_JUP_INT = (7.485 * 4 * Math.PI * Math.pow(6.9911e7, 2)) / L_SUN;
+
 function internalLuminosity(massJupiter, ageGyr) {
-  const M = massJupiter;
-  const t = Math.max(ageGyr, 0.001);
-  // log(13) base preserves original Baraffe calibration at M=1 and M=13.
-  // Extends naturally beyond 13 MJ since log(M)/log(13) > 1 for M > 13.
-  const lnScale = Math.log(Math.max(M, 0.1)) / Math.log(13);
-  const A = -5.8063 + 1.1865 * lnScale;
-  const B = -0.6455 + 0.1817 * lnScale;
-  return Math.pow(10, A + B * Math.log10(t)); // L_Sun
+  const M = Math.max(massJupiter, 0.1);
+  const t = Math.max(ageGyr, 0.003);
+  return L_JUP_INT * Math.pow(M, 1.97) * Math.pow(t / 4.56, -1.3); // L_Sun
 }
 
 // SE EndogenousHeating: T = (L / (4π R² σ))^(1/4)
@@ -718,10 +858,13 @@ function printMenu() {
   console.log("15) Icy asteroid   (cometary nucleus, ~0.55 g/cm³)");
   console.log("16) Custom         (you enter the bulk density, g/cm³)");
   console.log(
-    "17) Empirical rocky      (Otegi et al. 2020, fitted to exoplanets)",
+    "17) Empirical rocky      (Otegi 2020 or Müller 2024, fitted to exoplanets)",
   );
   console.log(
-    "18) Empirical sub-Neptune (Otegi et al. 2020, fitted to exoplanets)",
+    "18) Empirical sub-Neptune (Otegi 2020 or Müller 2024, fitted to exoplanets)",
+  );
+  console.log(
+    "19) Mega-Earth    (solid planet above 10 M_Earth, Seager et al. 2007)",
   );
 }
 
@@ -1053,7 +1196,7 @@ function askYoungGiantInputs(mode) {
   if (mode === "1") {
     // Forward: mass + age → radius
     console.log(
-      "\nYoung gas giant model (Baraffe et al. 2003 cooling tracks, non-irradiated).",
+      "\nYoung gas giant model (radius from Baraffe et al. 2003 tracks, luminosity fitted to Jupiter, beta Pic b and GJ 504 b, non-irradiated).",
     );
     console.log("Valid range: 0.1–30 M_Jupiter, 0.001–13 Gyr.");
 
@@ -1337,8 +1480,70 @@ function askYoungGiantInputs(mode) {
 // ---------------------------------------------------------------------------
 const KG_PER_EARTH_MASS = EARTH_MASS_KG;
 
+// Bulk densities from Carry (2012), Table 3, estimates better than 20%.
+// sigma is the density spread as a fraction of the density. The radius spread at fixed
+// mass is a third of that, so the variation option uses sigma / 3.
+const ASTEROID_CLASSES = {
+  rockyAsteroid: [
+    {
+      name: "Generic rocky (2.0 g/cm³, earlier default)",
+      rho: 2.0,
+      sigma: 0.6,
+      estimate: true,
+    },
+    {
+      name: "C-type, carbonaceous (1.33 g/cm³)",
+      rho: 1.33,
+      sigma: 0.58 / 1.33,
+    },
+    { name: "S-type, stony (2.72 g/cm³)", rho: 2.72, sigma: 0.54 / 2.72 },
+    { name: "Xk-type, metal-rich (4.22 g/cm³)", rho: 4.22, sigma: 0.65 / 4.22 },
+  ],
+  icyAsteroid: [
+    { name: "Comet nucleus (0.54 g/cm³)", rho: 0.54, sigma: 0.09 / 0.54 },
+    {
+      name: "Transneptunian object or Centaur (1.06 g/cm³)",
+      rho: 1.06,
+      sigma: 0.75 / 1.06,
+    },
+  ],
+};
+
+// Constant-density sphere: R = (3M / 4πρ)^(1/3), in R_Earth per M_Earth^(1/3)
+function asteroidScale(rho) {
+  return (
+    Math.cbrt((3 * KG_PER_EARTH_MASS) / (4 * Math.PI * rho * 1000)) /
+    (EARTH_RADIUS_KM * 1000)
+  );
+}
+
 function askAsteroidInputs(key, mode) {
-  const comp = COMPOSITIONS[key];
+  const classes = ASTEROID_CLASSES[key];
+  rl.question(
+    "\nDensity class:\n" +
+      classes.map((c, i) => `  ${i + 1}) ${c.name}`).join("\n") +
+      "\nEnter class (Enter for 1): ",
+    (clsInput) => {
+      const cls = classes[(parseInt(clsInput) || 1) - 1];
+      if (!cls) {
+        console.log("Invalid class.");
+        return askRepeat();
+      }
+      askAsteroidValues(key, mode, cls);
+    },
+  );
+}
+
+function askAsteroidValues(key, mode, cls) {
+  const comp = {
+    ...COMPOSITIONS[key],
+    label: `${COMPOSITIONS[key].label.split(" (")[0]} (${cls.name})`,
+    scale: asteroidScale(cls.rho),
+    densityGcm3: cls.rho,
+  };
+  const spread = cls.estimate
+    ? "The spread is an estimate."
+    : `Carry (2012) finds a spread of ±${Math.round(cls.sigma * 100)}% in density within this class.`;
 
   if (mode === "1") {
     rl.question(
@@ -1381,13 +1586,18 @@ function askAsteroidInputs(key, mode) {
           console.log(`In Earth radii:   ${radiusEarth} R_Earth`);
           console.log(`Mean density:     ${density} g/cm³`);
           console.log(
-            `\nNote: assumes uniform bulk density of ${comp.densityGcm3} g/cm³.` +
-              ` Real small bodies vary widely (rocky: 0.5–3.5, icy: 0.3–1.0 g/cm³).` +
+            `\nNote: assumes uniform bulk density of ${comp.densityGcm3} g/cm³. ${spread}` +
               `\n      The Predominantly icy option uses a different model (power law fit to` +
               `\n      Tethys/Dione/Rhea) and will give a different radius for the same mass — both are valid` +
               `\n      for different physical assumptions (constant porosity vs. moon-calibrated scaling).`,
           );
-          applyVariation(key, radiusEarth, massEarth, () => askRepeat());
+          applyVariation(
+            key,
+            radiusEarth,
+            massEarth,
+            () => askRepeat(),
+            cls.sigma / 3,
+          );
         });
       },
     );
@@ -1432,8 +1642,7 @@ function askAsteroidInputs(key, mode) {
           );
           console.log(`Mean density:     ${density} g/cm³`);
           console.log(
-            `\nNote: assumes uniform bulk density of ${comp.densityGcm3} g/cm³.` +
-              ` Real small bodies vary widely (rocky: 0.5–3.5, icy: 0.3–1.0 g/cm³).`,
+            `\nNote: assumes uniform bulk density of ${comp.densityGcm3} g/cm³. ${spread}`,
           );
           askRepeat();
         });
@@ -1546,157 +1755,207 @@ function startCalculation() {
         }
 
         const key = TYPE_KEYS[compIndex];
-        const comp = COMPOSITIONS[key];
 
-        // Dedicated multi-step flows
-        if (key === "hotJupiter" && mode === "1") return askHotJupiterInputs();
-        if (key === "hotJupiter" && mode === "2") return askHotJupiterInverse();
-        if (key === "chthonian" && mode === "1") return askChthonianInputs();
-        if (key === "youngGiant") return askYoungGiantInputs(mode);
-        if (key === "rockyAsteroid" || key === "icyAsteroid")
-          return askAsteroidInputs(key, mode);
-        if (key === "custom") return askCustomInputs(mode);
-
-        if (mode === "1") {
-          // --- Forward: mass → radius ---
-          rl.question("Enter planet mass (in Earth masses): ", (input) => {
-            const mass = parseFloat(input);
-            if (isNaN(mass) || mass <= 0) {
-              console.log("Invalid mass.");
-              return askRepeat();
-            }
-
-            const radiusEarth = massToRadius(key, mass);
-
-            if (radiusEarth === null) {
-              if (key === "rockyIcy") {
-                console.log(
-                  `\n⚠️  Mass ${mass} M_Earth is outside the valid range for Rocky-icy`,
-                );
-                console.log(
-                  `   (calibrated range: 0.002–0.020 M_Earth, i.e. Triton to Europa scale).`,
-                );
-                console.log(
-                  `   For larger rock+ice bodies consider Water/ocean or Icy body instead.`,
-                );
-                console.log(
-                  `   For smaller icy moons consider Predominantly icy.`,
-                );
-              } else if (key === "iceGiant") {
-                if (mass < 10) {
-                  console.log(
-                    `\n⚠️  ${mass} M_Earth is below the Ice giant range (10–30 M_Earth).`,
-                  );
-                  console.log(
-                    `   Consider using Mini-Neptune instead for planets in this mass range.`,
-                  );
-                } else {
-                  console.log(
-                    `\n⚠️  ${mass} M_Earth is above the Ice giant range (10–30 M_Earth).`,
-                  );
-                  console.log(
-                    `   Consider using Gas giant instead for planets in this mass range.`,
-                  );
-                }
-              } else {
-                console.log(
-                  `\n⚠️  Mass ${mass} M_Earth is out of range for ${comp.label}.`,
-                );
-              }
-              return askRepeat();
-            }
-
-            const radiusKm = radiusEarth * EARTH_RADIUS_KM;
-            const density = calcDensity(mass, radiusEarth, key);
-
-            console.log(`\nType:             ${comp.label}`);
-            console.log(`Estimated radius: ${radiusKm} km`);
-            console.log(`In Earth radii:   ${radiusEarth} R_Earth`);
-            console.log(`Mean density:     ${density} g/cm³`);
-
-            if (key === "predIcy" && mass > 0.002) {
-              console.log(
-                `\nNote: extended model active (mass > 0.002 M_Earth). Density ~1.3–2.5 g/cm³,` +
-                  `\n      lower than the Water/ocean world model — suitable for high-ice-fraction bodies.`,
-              );
-            }
-            if (key === "predIcy" && mass < 0.0001) {
-              console.log(
-                `\n⚠️  ${mass} M_Earth is below the predIcy calibration range (~0.0001 M_Earth = Tethys scale).` +
-                  `\n   At this mass the model extrapolates — consider Rocky-icy (rockyIcy) instead.`,
-              );
-            }
-
-            if (key === "empiricalRocky" || key === "empiricalSubNeptune") {
-              const note = empiricalNote(key, mass);
-              if (note) console.log(`\n${note}`);
-            }
-
-            if (key === "gasGiant" && (mass < 50 || mass > M_JUP * 30)) {
-              console.log(
-                `\n⚠️  Note: ${mass} M_Earth is outside the calibrated Gas giant range` +
-                  ` (~50–${M_JUP * 30} M_Earth, i.e. below Saturn or above ~30 M_Jupiter).` +
-                  `\n   The radius has been clamped — treat this as a rough bound, not a fit.`,
-              );
-            }
-
-            if (key === "miniNeptune" && (mass < 2 || mass > 30)) {
-              console.log(
-                `\n⚠️  Note: ${mass} M_Earth is outside the calibrated Mini-Neptune range` +
-                  ` (~2–30 M_Earth, K2-18b to GJ 436b scale).` +
-                  `\n   The radius has been clamped to ${radiusEarth} R_Earth — result is an extrapolation.`,
-              );
-            }
-
-            applyVariation(key, radiusEarth, mass, () => askRepeat());
-          });
-        } else {
-          // --- Inverse: radius → mass ---
-          rl.question(
-            "Enter planet radius — in km or R_Earth?\n  1) km\n  2) R_Earth\nEnter unit: ",
-            (unitInput) => {
-              const unit = unitInput.trim();
-              if (unit !== "1" && unit !== "2") {
-                console.log("Invalid unit.");
+        if (key === "empiricalRocky" || key === "empiricalSubNeptune") {
+          return rl.question(
+            "\nSource:\n  1) Otegi et al. 2020 (rocky above 3.3 g/cm³, volatile-rich below)" +
+              "\n  2) Müller et al. 2024 (small planets below 4.37 M_Earth, volatile-rich above)" +
+              "\nEnter source (Enter for 1): ",
+            (srcInput) => {
+              const id = { "": "otegi", 1: "otegi", 2: "muller" }[
+                srcInput.trim()
+              ];
+              if (!setEmpiricalSource(id)) {
+                console.log("Invalid source.");
                 return askRepeat();
               }
-
-              const unitLabel = unit === "1" ? "km" : "R_Earth";
-              rl.question(
-                `Enter planet radius (in ${unitLabel}): `,
-                (input) => {
-                  const rawRadius = parseFloat(input);
-                  if (isNaN(rawRadius) || rawRadius <= 0) {
-                    console.log("Invalid radius.");
-                    return askRepeat();
-                  }
-
-                  const radiusEarth =
-                    unit === "1" ? rawRadius / EARTH_RADIUS_KM : rawRadius;
-                  const { mass, warning } = radiusToMass(key, radiusEarth);
-                  const density = calcDensity(mass, radiusEarth, key);
-
-                  console.log(`\nType:             ${comp.label}`);
-                  console.log(
-                    `Input radius:     ${radiusEarth * EARTH_RADIUS_KM} km` +
-                      `  /  ${radiusEarth} R_Earth`,
-                  );
-                  console.log(`Estimated mass:   ${formatMass(mass)} M_Earth`);
-                  if (mass >= 1 / M_JUP) {
-                    console.log(`                  ${mass / M_JUP} M_Jupiter`);
-                  }
-                  console.log(`Mean density:     ${density} g/cm³`);
-                  if (warning) console.log(`\n${warning}`);
-
-                  askRepeat();
-                },
-              );
+              runType(key, mode);
             },
           );
         }
+
+        if (key === "megaEarth") {
+          return rl.question(
+            "\nComposition:\n" +
+              MEGA_IDS.map(
+                (id, i) => `  ${i + 1}) ${MEGA_COMPS[id].name}`,
+              ).join("\n") +
+              "\nEnter composition (Enter for 1): ",
+            (cInput) => {
+              const id = MEGA_IDS[(parseInt(cInput) || 1) - 1];
+              if (!id) {
+                console.log("Invalid composition.");
+                return askRepeat();
+              }
+              megaComp = MEGA_COMPS[id];
+              runType(key, mode);
+            },
+          );
+        }
+
+        runType(key, mode);
       });
     },
   );
+}
+
+function runType(key, mode) {
+  const comp = COMPOSITIONS[key];
+
+  // Dedicated multi-step flows
+  if (key === "hotJupiter" && mode === "1") return askHotJupiterInputs();
+  if (key === "hotJupiter" && mode === "2") return askHotJupiterInverse();
+  if (key === "chthonian" && mode === "1") return askChthonianInputs();
+  if (key === "youngGiant") return askYoungGiantInputs(mode);
+  if (key === "rockyAsteroid" || key === "icyAsteroid")
+    return askAsteroidInputs(key, mode);
+  if (key === "custom") return askCustomInputs(mode);
+
+  if (mode === "1") {
+    // --- Forward: mass → radius ---
+    rl.question("Enter planet mass (in Earth masses): ", (input) => {
+      const mass = parseFloat(input);
+      if (isNaN(mass) || mass <= 0) {
+        console.log("Invalid mass.");
+        return askRepeat();
+      }
+
+      const radiusEarth = massToRadius(key, mass);
+
+      if (radiusEarth === null) {
+        if (key === "rockyIcy") {
+          console.log(
+            `\n⚠️  Mass ${mass} M_Earth is outside the valid range for Rocky-icy`,
+          );
+          console.log(
+            `   (calibrated range: 0.002–0.020 M_Earth, i.e. Triton to Europa scale).`,
+          );
+          console.log(
+            `   For larger rock+ice bodies consider Water/ocean or Icy body instead.`,
+          );
+          console.log(`   For smaller icy moons consider Predominantly icy.`);
+        } else if (key === "iceGiant") {
+          if (mass < 10) {
+            console.log(
+              `\n⚠️  ${mass} M_Earth is below the Ice giant range (10–30 M_Earth).`,
+            );
+            console.log(
+              `   Consider using Mini-Neptune instead for planets in this mass range.`,
+            );
+          } else {
+            console.log(
+              `\n⚠️  ${mass} M_Earth is above the Ice giant range (10–30 M_Earth).`,
+            );
+            console.log(
+              `   Consider using Gas giant instead for planets in this mass range.`,
+            );
+          }
+        } else {
+          console.log(
+            `\n⚠️  Mass ${mass} M_Earth is out of range for ${comp.label}.`,
+          );
+        }
+        return askRepeat();
+      }
+
+      const radiusKm = radiusEarth * EARTH_RADIUS_KM;
+      const density = calcDensity(mass, radiusEarth, key);
+
+      console.log(`\nType:             ${comp.label}`);
+      if (key === "megaEarth") {
+        console.log(`Composition:      ${megaComp.name}`);
+      }
+      console.log(`Estimated radius: ${radiusKm} km`);
+      console.log(`In Earth radii:   ${radiusEarth} R_Earth`);
+      console.log(`Mean density:     ${density} g/cm³`);
+
+      if (key === "predIcy" && mass > 0.002) {
+        console.log(
+          `\nNote: extended model active (mass > 0.002 M_Earth). Density ~1.3–2.5 g/cm³,` +
+            `\n      lower than the Water/ocean world model — suitable for high-ice-fraction bodies.`,
+        );
+      }
+      if (key === "predIcy" && mass < 0.0001) {
+        console.log(
+          `\n⚠️  ${mass} M_Earth is below the predIcy calibration range (~0.0001 M_Earth = Tethys scale).` +
+            `\n   At this mass the model extrapolates — consider Rocky-icy (rockyIcy) instead.`,
+        );
+      }
+
+      if (key === "empiricalRocky" || key === "empiricalSubNeptune") {
+        const note = empiricalNote(key, mass);
+        if (note) console.log(`\n${note}`);
+      }
+
+      if (key === "megaEarth") {
+        const note = megaNote(mass);
+        if (note) console.log(`\n${note}`);
+        console.log(`\n${MEGA_RISK_NOTE}`);
+      }
+
+      if (key === "gasGiant" && (mass < 50 || mass > M_JUP * 30)) {
+        console.log(
+          `\n⚠️  Note: ${mass} M_Earth is outside the calibrated Gas giant range` +
+            ` (~50–${M_JUP * 30} M_Earth, i.e. below Saturn or above ~30 M_Jupiter).` +
+            `\n   The radius has been clamped — treat this as a rough bound, not a fit.`,
+        );
+      }
+
+      if (key === "miniNeptune" && (mass < 2 || mass > 30)) {
+        console.log(
+          `\n⚠️  Note: ${mass} M_Earth is outside the calibrated Mini-Neptune range` +
+            ` (~2–30 M_Earth, K2-18b to GJ 436b scale).` +
+            `\n   The radius has been clamped to ${radiusEarth} R_Earth — result is an extrapolation.`,
+        );
+      }
+
+      applyVariation(key, radiusEarth, mass, () => askRepeat());
+    });
+  } else {
+    // --- Inverse: radius → mass ---
+    rl.question(
+      "Enter planet radius — in km or R_Earth?\n  1) km\n  2) R_Earth\nEnter unit: ",
+      (unitInput) => {
+        const unit = unitInput.trim();
+        if (unit !== "1" && unit !== "2") {
+          console.log("Invalid unit.");
+          return askRepeat();
+        }
+
+        const unitLabel = unit === "1" ? "km" : "R_Earth";
+        rl.question(`Enter planet radius (in ${unitLabel}): `, (input) => {
+          const rawRadius = parseFloat(input);
+          if (isNaN(rawRadius) || rawRadius <= 0) {
+            console.log("Invalid radius.");
+            return askRepeat();
+          }
+
+          const radiusEarth =
+            unit === "1" ? rawRadius / EARTH_RADIUS_KM : rawRadius;
+          const { mass, warning } = radiusToMass(key, radiusEarth);
+          const density = calcDensity(mass, radiusEarth, key);
+
+          console.log(`\nType:             ${comp.label}`);
+          if (key === "megaEarth") {
+            console.log(`Composition:      ${megaComp.name}`);
+          }
+          console.log(
+            `Input radius:     ${radiusEarth * EARTH_RADIUS_KM} km` +
+              `  /  ${radiusEarth} R_Earth`,
+          );
+          console.log(`Estimated mass:   ${formatMass(mass)} M_Earth`);
+          if (mass >= 1 / M_JUP) {
+            console.log(`                  ${mass / M_JUP} M_Jupiter`);
+          }
+          console.log(`Mean density:     ${density} g/cm³`);
+          if (warning) console.log(`\n${warning}`);
+          if (key === "megaEarth") console.log(`\n${MEGA_RISK_NOTE}`);
+
+          askRepeat();
+        });
+      },
+    );
+  }
 }
 
 if (require.main === module) startCalculation();

@@ -209,6 +209,31 @@
         height: auto;
         display: block;
       }
+      #glowfig {
+        margin: 0;
+        display: grid;
+        gap: 8px;
+        justify-items: start;
+      }
+      #glowfig[hidden] {
+        display: none;
+      }
+      #glowframe {
+        width: 100%;
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #000;
+      }
+      #glow {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      #glowcap {
+        font-size: 13px;
+        color: #9aa4bd;
+      }
       #busy {
         position: absolute;
         left: 12px;
@@ -600,7 +625,10 @@
           </div>
           <div class="btns">
             <button type="button" id="gen" class="main">Generate</button
-            ><button type="button" id="dl">Download PNG</button>
+            ><button type="button" id="dl">Download PNG</button
+            ><button type="button" id="glowbtn" hidden>
+              Generate glow map
+            </button>
           </div>
         </fieldset>
       </form>
@@ -613,6 +641,13 @@
             ><progress id="busyprog" max="1" value="0"></progress>
           </div>
         </div>
+        <figure id="glowfig" hidden>
+          <div id="glowframe">
+            <canvas id="glow" width="2048" height="1152"></canvas>
+          </div>
+          <figcaption id="glowcap"></figcaption>
+          <button type="button" id="glowdl">Download glow PNG</button>
+        </figure>
         <p id="status">Ready.</p>
         <p id="stale" hidden>Press Generate to apply changes.</p>
         <div id="spheres">
@@ -5475,6 +5510,7 @@ void main(){
           $("aspect").value === "2:1" ? W / 2 : Math.round((W * 9) / 16);
         const keep = $("status").textContent;
         lastComp = null;
+        $("glowbtn").hidden = true;
         $("comp").innerHTML = "<dt>Generating...</dt>";
         $("agents").textContent = "";
         $("status").textContent = keep + " Rendering...";
@@ -5518,6 +5554,10 @@ void main(){
           loadTex();
           lastComp = { d: p.d, p };
           showComp();
+          const wasOn = glowOn;
+          glowShow();
+          // A glow map already on screen follows the new colour map
+          if (wasOn && !$("glowbtn").hidden) glowRender();
           if (!bdo && p.d.op && p.d.pq != null) {
             $("mean").value = Math.round((p.d.pq * 180) / Math.PI);
             $("meanv").textContent = $("mean").value + "°";
@@ -5739,6 +5779,195 @@ void main(){
           if ($("status").textContent.startsWith("Saved "))
             $("status").textContent = keep;
         }, 6000);
+      });
+
+      // Night side glow map. It reuses the finished colour map, so every feature lines up 1:1.
+      // Thermal light escapes where clouds are thin and the gas is deep and hot. Thick bright clouds hide it, as in the 5 micron hot spots of Jupiter.
+      const DRAPER = 798; // K, where a hot body first shows dull red (Draper 1847)
+      const GLOW_PH = 3,
+        GLOW_PC = 0.1; // bar, deep clear window and cloud top
+      function glowTemps(d, p) {
+        const I = p.info,
+          bd = !!I.bd,
+          g = I.g,
+          m = metEnh(d),
+          kap = 1e-3 * Math.pow(clamp(m, 0.3, 50), 0.5);
+        // A tidally locked planet keeps part of its day side heat. HD 189733 b stays near 0.84 of Teq (973 K minimum against 1163 K, Knutson et al. 2007). The ratio falls toward 0.5 for ultra hot planets, a rough trend that I tuned by eye.
+        const teq = bd ? 0 : d.pt || 0,
+          tn = d.tl ? (0.84 - 0.34 * sstep(1200, 2600, teq)) * teq : teq,
+          tint = bd ? I.Te : Math.max(d.pi || 0, 28),
+          gam = 0.4 + 1.6 * sstep(2000, 2600, teq);
+        const pf = tpProfile(tint, tn, g, kap, gam, 0.29);
+        const th = tAt(pf, GLOW_PH);
+        // Cloud-free gas still varies across the globe with circulation and heating, so the cool end sits at least 28 percent below the hot end
+        const tc = Math.min(tAt(pf, GLOW_PC), th * 0.72),
+          fi = bd
+            ? 0
+            : Math.pow(teq, 4) /
+              (Math.pow(teq, 4) + Math.pow(Math.max(d.pi || 0, 28), 4));
+        return { th, tc, tn, bd, fi };
+      }
+      // Blackbody colour and visible brightness for 600 to 3600 K, one entry per 10 K.
+      // Colour comes from the temperature. Brightness runs from black at the Draper point to full at the planet's hottest window.
+      function glowLUT(tpeak) {
+        const n = 301,
+          col = new Float32Array(n * 3);
+        // Wien form of the Planck law at 610 nm, which is exact enough here
+        const lb = (T) => -1.4388e7 / (610 * T);
+        const lo = lb(DRAPER),
+          hi = lb(Math.max(tpeak, DRAPER + 150)),
+          // A planet near the Draper point glows faintly. Brightness reaches full only around 2000 K.
+          pk = 0.3 + 0.7 * sstep(850, 2000, tpeak);
+        const enc = (x) =>
+          255 *
+          (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+        for (let i = 0; i < n; i++) {
+          const T = 600 + 10 * i,
+            c = bbRGB(T),
+            mx = Math.max(c[0], 1e-30);
+          // Negative blue and green clip to zero, which leaves deep red near the Draper point
+          const v = pk * Math.pow(clamp((lb(T) - lo) / (hi - lo), 0, 1), 1.6);
+          for (let k = 0; k < 3; k++)
+            col[3 * i + k] = enc(clamp(c[k] / mx, 0, 1) * v);
+        }
+        return col;
+      }
+      const glowCv = document.getElementById("glow");
+      let glowOn = false,
+        glowBusy = false;
+      function glowShow() {
+        const I = lastComp && lastComp.p.info;
+        if (!I) return ($("glowbtn").hidden = true);
+        const t = glowTemps(lastComp.d, lastComp.p);
+        lastComp.glow = t;
+        // Brown dwarf maps carry less contrast, so their hottest pixels fall a little under the window temperature
+        const ok = t.th * (t.bd ? 0.93 : 1) >= DRAPER;
+        $("glowbtn").hidden = !ok;
+        if (!ok) {
+          $("glowfig").hidden = true;
+          glowOn = false;
+        }
+      }
+      async function glowRender() {
+        if (!lastComp || glowBusy) return;
+        glowBusy = true;
+        $("glowbtn").disabled = true;
+        const { d, p, glow: t } = lastComp,
+          W = mapCv.width,
+          H = mapCv.height,
+          bd = !!p.info.bd;
+        glowCv.width = W;
+        glowCv.height = H;
+        const gx = glowCv.getContext("2d"),
+          lum = new Float32Array(W * H),
+          step = Math.max(16, Math.floor(2e6 / W));
+        busy("Glow map", 0);
+        // Pass 1: luminance, plus a sampled histogram to stretch the contrast
+        const hist = new Uint32Array(256);
+        for (let y0 = 0; y0 < H; y0 += step) {
+          const n = Math.min(step, H - y0),
+            px = mapCv.getContext("2d").getImageData(0, y0, W, n).data;
+          for (let i = 0, j = y0 * W; i < n * W; i++, j++) {
+            const l =
+              (0.2126 * px[4 * i] +
+                0.7152 * px[4 * i + 1] +
+                0.0722 * px[4 * i + 2]) /
+              255;
+            lum[j] = l;
+            if ((i & 7) === 0) hist[Math.min(255, (l * 255) | 0)]++;
+          }
+          busy("Glow map", (0.4 * (y0 + n)) / H);
+          await frame();
+        }
+        let tot = 0;
+        for (const v of hist) tot += v;
+        let a = 0,
+          c5 = 0,
+          c95 = 255;
+        for (let i = 0; i < 256; i++) {
+          a += hist[i];
+          if (a < 0.05 * tot) c5 = i;
+          if (a < 0.95 * tot) c95 = i;
+        }
+        const l5 = c5 / 255,
+          l95 = Math.max(c95 / 255, l5 + 0.02),
+          // Flat maps (cloudless planets) keep a small spread, so noise does not turn into false contrast
+          cs = clamp((l95 - l5) / 0.25, bd ? 0.5 : 0.2, 1);
+        // Pass 2: window openness to temperature to colour
+        let tmax = 0,
+          tmin = 1e9,
+          lit = 0,
+          rs = 2463534242;
+        const lut = glowLUT(t.th * 1.04);
+        for (let y0 = 0; y0 < H; y0 += step) {
+          const n = Math.min(step, H - y0),
+            out = gx.createImageData(W, n),
+            o = out.data;
+          for (let i = 0, j = y0 * W; i < n * W; i++, j++) {
+            // Irradiated planets run cooler toward the poles
+            const sl2 = Math.pow(
+              Math.sin((0.5 - (y0 + ((i / W) | 0) + 0.5) / H) * Math.PI),
+              2,
+            );
+            let w = clamp((lum[j] - l5) / (l95 - l5), 0, 1);
+            // Planets: thick bright cloud blocks the light. Brown dwarfs: bright gaps are the hot ones.
+            if (!bd) w = 1 - w;
+            w = 0.5 + (w - 0.5) * cs;
+            const T = (t.tc + (t.th - t.tc) * w) * (1 - 0.12 * t.fi * sl2);
+            if (T > tmax) tmax = T;
+            if (T < tmin) tmin = T;
+            const f = clamp((T - 600) / 10, 0, 299.999),
+              k0 = Math.floor(f),
+              fw = f - k0,
+              k = 3 * k0;
+            // Linear blend between table entries and a little noise remove banding in the dark reds
+            rs ^= rs << 13;
+            rs ^= rs >>> 17;
+            rs ^= rs << 5;
+            const dz = (rs >>> 0) / 4294967296;
+            o[4 * i] = lut[k] + (lut[k + 3] - lut[k]) * fw + dz;
+            o[4 * i + 1] = lut[k + 1] + (lut[k + 4] - lut[k + 1]) * fw + dz;
+            o[4 * i + 2] = lut[k + 2] + (lut[k + 5] - lut[k + 2]) * fw + dz;
+            o[4 * i + 3] = 255;
+            if (T >= DRAPER) lit++;
+          }
+          gx.putImageData(out, 0, y0);
+          busy("Glow map", 0.4 + (0.6 * (y0 + n)) / H);
+          await frame();
+        }
+        idle();
+        const pc = Math.round((100 * lit) / (W * H));
+        $("glowcap").textContent =
+          `Glow map, same projection as the colour map. ${t.bd ? "" : d.tl ? `Night side estimate, about ${Math.round(t.tn)} K equilibrium. ` : ""}The hottest areas reach about ${Math.round(tmax)} K and the coolest about ${Math.round(tmin)} K. They follow the clear gas at 3 bar and the cloud tops at 0.1 bar. ${lit ? `${Math.max(pc, 1)}% of the surface sits above the Draper point (${DRAPER} K) and glows. The rest stays black. Colours follow blackbody light from deep red to orange.` : `Nothing reaches the Draper point (${DRAPER} K) on this map, so it stays black.`}`;
+        $("glowfig").hidden = false;
+        glowOn = true;
+        glowBusy = false;
+        $("glowbtn").disabled = false;
+      }
+      $("glowbtn").addEventListener("click", glowRender);
+      $("glowdl").addEventListener("click", async () => {
+        $("glowdl").disabled = true;
+        busy("Preparing PNG", 0);
+        let blob = null;
+        try {
+          if (typeof CompressionStream !== "undefined")
+            blob = await pngRGB(glowCv, (x) => busy("Preparing PNG", x));
+        } catch (e) {
+          blob = null;
+        }
+        if (!blob)
+          blob = await new Promise((r) => glowCv.toBlob(r, "image/png"));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${mode === "bd" ? "dwarf" : "giant"}-${
+          $("preset")
+            .value.normalize("NFD")
+            .replace(/[^\w-]+/g, "") || "custom"
+        }-${usedSeed}-glow-${glowCv.width}x${glowCv.height}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        idle();
+        $("glowdl").disabled = false;
       });
       $("cpy").addEventListener("click", async () => {
         const b = $("cpy");
