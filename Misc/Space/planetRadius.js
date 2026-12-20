@@ -375,8 +375,118 @@ const MEGA_COMPS = {
     r1: 3.9,
   },
 };
-const MEGA_IDS = ["earthlike", "ironrich", "silicate"];
+// Fourth choice: solid planets around B and O stars. Seager et al. (2007) proposed
+// planets of hundreds to thousands of M_Earth there, where UV and stellar winds strip
+// the gas disk and leave the solids. They modelled up to 4000 M_Earth (13 M_Jup).
+// None are known, and no disk is seen around an O star (Williams & Cieza 2011).
+// The analytic fit stops near 40 M_Earth, so this choice integrates hydrostatic
+// structure with the paper's modified polytrope, rho = rho0 + c P^n (Table 3):
+//   Fe:     rho0 8300 kg/m³, c 0.00349, n 0.528
+//   MgSiO3: rho0 4100 kg/m³, c 0.00161, n 0.541   (P in Pa)
+// Two layers, an iron core under a silicate mantle. Radius rises to about 500 M_Earth,
+// then falls as electron degeneracy takes over, so a radius can match two masses.
+MEGA_COMPS.massive = {
+  name: "Massive-star solid planet (B/O star disk, up to 4000 M_Earth)",
+  massive: true,
+};
+const MEGA_IDS = ["earthlike", "ironrich", "silicate", "massive"];
 let megaComp = MEGA_COMPS.earthlike;
+let massiveCmf = 0.325; // Earth's iron core mass fraction
+
+const EOS_FE = { rho0: 8300, c: 0.00349, n: 0.528 };
+const EOS_SI = { rho0: 4100, c: 0.00161, n: 0.541 };
+const G_SI = 6.6743e-11;
+
+function eosRho(eos, P) {
+  return eos.rho0 + eos.c * Math.pow(Math.max(P, 0), eos.n);
+}
+
+// Integrate outward from the centre at pressure Pc until P reaches zero.
+// The core ends when the enclosed mass reaches coreKg. Returns total mass and radius.
+function integrateStructure(Pc, coreKg) {
+  let eos = coreKg > 0 ? EOS_FE : EOS_SI;
+  let inCore = coreKg > 0;
+  let r = 1000;
+  let P = Pc;
+  let m = (4 / 3) * Math.PI * r * r * r * eosRho(eos, P);
+  const f = (rr, mm, PP, e) => {
+    const rho = eosRho(e, PP);
+    return [4 * Math.PI * rr * rr * rho, (-G_SI * mm * rho) / (rr * rr)];
+  };
+  for (let i = 0; i < 200000; i++) {
+    let h = 0.004 * r + 200; // RK4 keeps the error under 0.1% at this step
+    let hitCore = false;
+    if (inCore) {
+      const dm = f(r, m, P, eos)[0];
+      if (m + dm * h >= coreKg) {
+        h = (coreKg - m) / dm;
+        hitCore = true;
+      }
+    }
+    const [k1m, k1P] = f(r, m, P, eos);
+    const [k2m, k2P] = f(r + h / 2, m + (h / 2) * k1m, P + (h / 2) * k1P, eos);
+    const [k3m, k3P] = f(r + h / 2, m + (h / 2) * k2m, P + (h / 2) * k2P, eos);
+    const [k4m, k4P] = f(r + h, m + h * k3m, P + h * k3P, eos);
+    const mNew = m + (h / 6) * (k1m + 2 * k2m + 2 * k3m + k4m);
+    const PNew = P + (h / 6) * (k1P + 2 * k2P + 2 * k3P + k4P);
+    if (PNew <= 0) {
+      const t = P / (P - PNew); // surface lies inside this step
+      return { mass: m + t * (mNew - m), radius: r + t * h };
+    }
+    r += h;
+    m = mNew;
+    P = PNew;
+    if (hitCore) {
+      inCore = false;
+      eos = EOS_SI;
+    }
+  }
+  return { mass: m, radius: r };
+}
+
+// Planet of a given mass: solve the central pressure, bisecting in log pressure
+function massiveRadius(massEarth, cmf = massiveCmf) {
+  const target = massEarth * KG_PER_EARTH_MASS;
+  let lo = 8;
+  let hi = 18;
+  let out = null;
+  for (let i = 0; i < 34; i++) {
+    const mid = (lo + hi) / 2;
+    out = integrateStructure(Math.pow(10, mid), cmf * target);
+    if (out.mass < target) lo = mid;
+    else hi = mid;
+  }
+  return out.radius / (EARTH_MEAN_RADIUS_KM * 1000);
+}
+
+// Radius peaks near 500 M_Earth. Returns the mass on the rising side, plus the
+// mass on the falling side when the radius is also reached there.
+function massiveMass(radiusEarth, cmf = massiveCmf) {
+  const grid = [];
+  for (let i = 0; i <= 24; i++) grid.push(0.1 * Math.pow(10, i * (5 / 24)));
+  const rad = grid.map((m) => massiveRadius(m, cmf));
+  let pk = 0;
+  rad.forEach((r, i) => {
+    if (r > rad[pk]) pk = i;
+  });
+  const peak = { mass: grid[pk], radius: rad[pk] };
+  const solve = (lo, hi, rising) => {
+    for (let i = 0; i < 24; i++) {
+      const mid = Math.sqrt(lo * hi);
+      const below = massiveRadius(mid, cmf) < radiusEarth;
+      if (below === rising) lo = mid;
+      else hi = mid;
+    }
+    return Math.sqrt(lo * hi);
+  };
+  if (radiusEarth > peak.radius) return { peak, low: null, high: null };
+  const low = radiusEarth < rad[0] ? null : solve(grid[0], grid[pk], true);
+  const high =
+    pk < grid.length - 1 && radiusEarth > rad[grid.length - 1]
+      ? solve(grid[pk], grid[grid.length - 1], false)
+      : null;
+  return { peak, low, high };
+}
 
 function seagerRadius(mass, c = megaComp) {
   const ms = mass / c.m1;
@@ -397,6 +507,17 @@ function seagerMass(radiusEarth, c = megaComp) {
 }
 
 function megaNote(mass) {
+  if (megaComp.massive) {
+    if (mass < 10) {
+      return `Warning: ${mass} M_Earth is below the Mega-Earth range (10 M_Earth and up). Rocky covers Earth-size and super-Earth planets.`;
+    }
+    if (mass > 4000) {
+      return `Warning: ${mass} M_Earth is above the 4000 M_Earth (13 M_Jupiter) limit of the Seager models and the IAU working limit for planets.`;
+    }
+    return mass > 500
+      ? `Note: above about 500 M_Earth the radius falls as mass rises, because electron degeneracy takes over.`
+      : null;
+  }
   const ms = mass / megaComp.m1;
   if (mass < 10) {
     return `Warning: ${mass} M_Earth is below the Mega-Earth range (10 M_Earth and up). Rocky covers Earth-size and super-Earth planets.`;
@@ -408,6 +529,14 @@ function megaNote(mass) {
     return `Note: above M/m1 = 4 (${megaComp.m1 * 4} M_Earth) the fit loses its 1% accuracy.`;
   }
   return null;
+}
+
+const MASSIVE_NOTE =
+  "Note: Seager et al. 2007 proposed solid planets of hundreds to thousands of M_Earth around B and O stars\n" +
+  "      (5–120 solar masses), where UV and winds strip the gas disk. None are known. No disk is seen around an O star.";
+
+function megaFooter() {
+  return megaComp.massive ? MASSIVE_NOTE : MEGA_RISK_NOTE;
 }
 
 const MEGA_RISK_NOTE =
@@ -541,7 +670,7 @@ function massToRadius(key, mass) {
       break;
 
     case "megaEarth":
-      r = seagerRadius(mass);
+      r = megaComp.massive ? massiveRadius(mass) : seagerRadius(mass);
       break;
 
     case "rockyAsteroid":
@@ -624,6 +753,22 @@ function radiusToMass(key, radiusEarth) {
     }
 
     case "megaEarth": {
+      if (megaComp.massive) {
+        const sol = massiveMass(radiusEarth);
+        if (sol.low === null) {
+          mass = sol.peak.mass;
+          warning =
+            radiusEarth > sol.peak.radius
+              ? `Warning: ${radiusEarth} R_Earth is larger than any solid planet reaches in this model (peak ${sol.peak.radius} R_Earth near ${sol.peak.mass} M_Earth). It needs a volatile envelope, so try Mini-Neptune.`
+              : `Warning: ${radiusEarth} R_Earth is below the model's radius at 0.1 M_Earth. Use Rocky or Iron.`;
+        } else {
+          mass = sol.low;
+          warning = sol.high
+            ? `Note: radius also fits ${sol.high} M_Earth on the falling side of the curve (above the peak near ${sol.peak.mass} M_Earth).`
+            : megaNote(mass);
+        }
+        break;
+      }
       mass = seagerMass(radiusEarth);
       warning =
         radiusEarth > seagerRadius(249)
@@ -864,7 +1009,7 @@ function printMenu() {
     "18) Empirical sub-Neptune (Otegi 2020 or Müller 2024, fitted to exoplanets)",
   );
   console.log(
-    "19) Mega-Earth    (solid planet above 10 M_Earth, Seager et al. 2007)",
+    "19) Mega-Earth    (solid planet above 10 M_Earth, or B/O star planet to 4000 M_Earth, Seager 2007)",
   );
 }
 
@@ -1788,7 +1933,24 @@ function startCalculation() {
                 return askRepeat();
               }
               megaComp = MEGA_COMPS[id];
-              runType(key, mode);
+              if (!megaComp.massive) return runType(key, mode);
+              rl.question(
+                "Iron core mass fraction, 0 to 1 (Enter for 0.325, Earth's): ",
+                (fInput) => {
+                  const cmf = fInput.trim() === "" ? 0.325 : parseFloat(fInput);
+                  if (isNaN(cmf) || cmf < 0 || cmf > 1) {
+                    console.log("Invalid core fraction.");
+                    return askRepeat();
+                  }
+                  massiveCmf = cmf;
+                  megaComp = {
+                    ...MEGA_COMPS.massive,
+                    name: `${MEGA_COMPS.massive.name}, ${cmf * 100}% iron core`,
+                  };
+                  runType(key, mode);
+                },
+              );
+              return;
             },
           );
         }
@@ -1890,7 +2052,7 @@ function runType(key, mode) {
       if (key === "megaEarth") {
         const note = megaNote(mass);
         if (note) console.log(`\n${note}`);
-        console.log(`\n${MEGA_RISK_NOTE}`);
+        console.log(`\n${megaFooter()}`);
       }
 
       if (key === "gasGiant" && (mass < 50 || mass > M_JUP * 30)) {
@@ -1949,7 +2111,7 @@ function runType(key, mode) {
           }
           console.log(`Mean density:     ${density} g/cm³`);
           if (warning) console.log(`\n${warning}`);
-          if (key === "megaEarth") console.log(`\n${MEGA_RISK_NOTE}`);
+          if (key === "megaEarth") console.log(`\n${megaFooter()}`);
 
           askRepeat();
         });
