@@ -2528,7 +2528,10 @@
             cvD = rd.cov;
             cvN = rn.cov;
             cvName = rn.name;
-            nightCloud = cloudless0 && cvN > 0.25;
+            // Cold night sides almost always hold clouds, but some planets stay clear. The chance rises with heat, and the seed decides.
+            const clr = 0.2 + 0.6 * sstep(1800, 3000, d.pt),
+              roll = (seedNums("tl" + seed)[0] - 3) / 60;
+            nightCloud = cloudless0 && cvN > 0.25 && roll >= clr;
             // Clouds on the night side keep the planet out of the cloudless class, even when the average Te sits above the curves
             if (nightCloud) cloudless = false;
           }
