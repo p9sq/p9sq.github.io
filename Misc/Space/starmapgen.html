@@ -1,0 +1,1513 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Star Map Generator</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #090b10;
+        color: #e2e6ef;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      header {
+        padding: 16px;
+        border-bottom: 1px solid #1c2232;
+      }
+      h1 {
+        font-size: 21px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 14px;
+        color: #8fb0ff;
+        margin: 0 0 8px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 340px minmax(0, 1fr);
+        gap: 16px;
+        padding: 16px;
+        align-items: start;
+      }
+      form {
+        grid-row: span 3;
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        color: #a3acc0;
+        margin-top: 8px;
+      }
+      input,
+      select,
+      button {
+        width: 100%;
+        background: #0a0d14;
+        color: #e2e6ef;
+        border: 1px solid #28304a;
+        border-radius: 6px;
+        padding: 7px;
+        font: inherit;
+      }
+      input[type="checkbox"] {
+        width: auto;
+      }
+      button {
+        cursor: pointer;
+        background: #1b2745;
+        margin-top: 8px;
+      }
+      button.go {
+        background: #3b64e8;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      canvas {
+        display: block;
+        max-width: 100%;
+        background: #000;
+        border-radius: 8px;
+      }
+      #map {
+        width: 100%;
+        height: auto;
+      }
+      #ball {
+        width: 520px;
+        margin: 12px auto 0;
+        aspect-ratio: 1;
+        cursor: grab;
+        touch-action: none;
+      }
+      #status {
+        white-space: pre-line;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 16px;
+        margin: 0;
+      }
+      dt {
+        color: #97a0b5;
+      }
+      dd {
+        margin: 0;
+      }
+      section {
+        min-width: 0;
+      }
+      #info {
+        font-size: 13px;
+        color: #b8c0d2;
+      }
+      @media (max-width: 800px) {
+        main {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        form {
+          grid-row: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Star Map Generator</h1>
+      <div>
+        Equirectangular surface maps for stars and stellar remnants. No black
+        holes.
+      </div>
+    </header>
+    <main>
+      <form id="form" autocomplete="off" novalidate>
+        <label for="preset">Preset</label
+        ><select id="preset"></select>
+        <label for="type">Type</label>
+        <select id="type">
+          <option value="normal">
+            Main sequence, subgiant, giant or supergiant
+          </option>
+          <option value="agb">AGB or Mira (oxygen rich)</option>
+          <option value="carbon">Carbon star</option>
+          <option value="ttauri">T Tauri (accreting young star)</option>
+          <option value="ap">Ap or Bp (magnetic, chemical spots)</option>
+          <option value="cepheid">Cepheid or RR Lyrae</option>
+          <option value="wind">Wolf-Rayet or LBV (wind surface)</option>
+          <option value="sd">Hot subdwarf</option>
+          <option value="wd">White dwarf</option>
+          <option value="ns">Pulsar (neutron star)</option>
+          <option value="magnetar">Magnetar</option>
+        </select>
+        <label for="mass">Mass (solar masses)</label
+        ><input id="mass" inputmode="decimal" />
+        <label for="rad" id="radLab">Equatorial radius (solar radii)</label
+        ><input id="rad" inputmode="decimal" />
+        <label for="teff" id="teffLab">Effective temperature (K)</label
+        ><input
+          id="teff"
+          inputmode="decimal"
+          placeholder="Empty: use luminosity"
+        />
+        <label for="lum"
+          >Luminosity (solar, used when temperature is empty)</label
+        ><input id="lum" inputmode="decimal" />
+        <label for="prot">Rotation period (days)</label
+        ><input id="prot" inputmode="decimal" />
+        <label for="feh">Metallicity [Fe/H]</label
+        ><input id="feh" inputmode="decimal" value="0" />
+        <label for="cycle">Activity cycle (0 start, 0.4 maximum, 1 end)</label
+        ><input
+          id="cycle"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value="0.4"
+        />
+        <label for="cover">Spot coverage percent (empty: from rotation)</label
+        ><input id="cover" inputmode="decimal" />
+        <label for="flare">Flare size (0 is no flare, cool stars only)</label
+        ><input id="flare" type="range" min="0" max="1" step="0.05" value="0" />
+        <label for="ftime">Flare time (0 start, 0.1 peak, 1 decay)</label
+        ><input
+          id="ftime"
+          type="range"
+          min="0"
+          max="1"
+          step="0.02"
+          value="0.1"
+        />
+        <label for="phase">Pulsation phase (0 to 1)</label
+        ><input id="phase" type="range" min="0" max="1" step="0.01" value="0" />
+        <label for="mag">Granule magnification (1 is true size)</label
+        ><input id="mag" type="range" min="1" max="30" step="1" value="1" />
+        <label for="mode">Map colours</label>
+        <select id="mode">
+          <option value="0">True colour (Sun is white)</option>
+          <option value="1">
+            Enhanced contrast (3x temperature differences)
+          </option>
+          <option value="2">Temperature data (grey)</option>
+        </select>
+        <label for="expo">Exposure</label
+        ><input
+          id="expo"
+          type="range"
+          min="0.3"
+          max="1.3"
+          step="0.05"
+          value="0.95"
+        />
+        <label for="res">Resolution</label>
+        <select id="res">
+          <option>2048</option>
+          <option>4096</option>
+          <option>8192</option>
+        </select>
+        <label for="seed">Seed (empty is random)</label><input id="seed" />
+        <button id="gen" class="go" type="submit">Generate</button>
+        <button id="dl" type="button">Download PNG</button>
+        <button id="imp" type="button">Import Space Engine .sc</button>
+        <input id="impf" type="file" accept=".sc,.txt" hidden />
+      </form>
+      <section>
+        <canvas id="map" width="2048" height="1024"></canvas>
+        <p id="status">Loading.</p>
+        <canvas id="ball" width="720" height="720"></canvas>
+        <label
+          ><input id="loops" type="checkbox" checked /> Flare loops in preview
+          (hydrogen-alpha look)</label
+        >
+        <label
+          ><input id="limb" type="checkbox" checked /> Limb darkening in
+          preview. Drag to rotate.</label
+        >
+      </section>
+      <section>
+        <h2>Derived values</h2>
+        <dl id="vals"></dl>
+      </section>
+      <section id="info">
+        <h2>What the model does</h2>
+        <p>
+          Colour: a blackbody spectrum integrated against the CIE 1931 observer
+          (Wyman et al. 2013 fit). The Sun is white. Real absorption lines shift
+          cool star colours. Carbon stars get an estimated blue absorption.
+        </p>
+        <p>
+          Granules: size in km is 13.5 / g x (Teff - 300 log g)^1.75 x 10^(0.05
+          [Fe/H]), g in cm/s2 (Tremblay et al. 2013, about 30 percent scatter).
+          Cells smaller than two pixels average out. Contrast is an estimate.
+        </p>
+        <p>
+          Red supergiants and AGB stars add a few giant cells, about half the
+          radius wide (Chiavassa et al. 2009 simulations).
+        </p>
+        <p>
+          Starspots: mean spot temperature is -0.0000358 T^2 + 1.0188 T + 239.3
+          (Herbst et al. 2021). Coverage follows the Rossby number with the
+          convective turnover time of Wright et al. 2018. The coverage curve is
+          tuned to the Sun and saturated stars. Spot latitudes drift toward the
+          equator through the cycle. Fast rotators gain polar spots.
+        </p>
+        <p>
+          Young fast Sun-like stars: far more spots than the Sun, plus a spot
+          near the pole, as mapped on EK Draconis (2.6 day spin). Saturated
+          coverage is 25 percent, from Pleiades spot fractions (Cao and
+          Pinsonneault 2022).
+        </p>
+        <p>
+          Flares: two bright ribbons between the spots of an active region,
+          moving apart as the flare ages. Peak temperature runs from 9,000 to
+          14,000 K, the range measured on M dwarfs (Kowalski et al. 2013). Some
+          superflares peak higher. Ribbon area and cooling speed are estimates.
+          A map shows one moment.
+        </p>
+        <p>
+          Flare loops: an arcade joins the two ribbons, and large flares add a
+          rising filament, as reported on EK Draconis (Namekata et al.). Loop
+          shape, height and brightness are estimates. Maps stay flat.
+        </p>
+        <p>
+          Fast rotators: Roche shape and the gravity darkening model of Espinosa
+          Lara and Rieutord 2011.
+        </p>
+        <p>
+          Limb darkening: grey Eddington atmosphere, T^4(tau) = 3/4 Teff^4 (tau
+          + 2/3), sampled at tau = mu in three colours. Maps have no limb
+          darkening, so your renderer applies its own.
+        </p>
+        <p>
+          Neutron stars: light bending from Beloborodov 2002 and gravitational
+          redshift in the preview. Pulsar spot layout is a rounded sketch of the
+          NICER fits for PSR J0030+0451.
+        </p>
+        <p>
+          Estimates with weak observational support: Wolf-Rayet and LBV wind
+          texture, Ap patch layout, magnetar hot spots, pulsation patterns,
+          accretion spot size. Preset values are rounded from memory of the
+          literature. Check them before you cite them.
+        </p>
+        <p>
+          Not included: corona, prominences, winds beyond the surface, disks,
+          binary distortion.
+        </p>
+      </section>
+    </main>
+    <script>
+      "use strict";
+      const G = 6.6743e-11,
+        SB = 5.670374e-8,
+        MS = 1.98841e30,
+        RS = 6.957e8,
+        LS = 3.828e26,
+        C2 = 1.4388e-2,
+        C = 2.998e8;
+      const $ = (id) => document.getElementById(id);
+      const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+      const sstep = (a, b, x) => {
+        const t = clamp((x - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+
+      // name: [type, mass, radius, teff, period days, feh]. Neutron star radius is in km.
+      const PRESETS = {
+        "Sun (G2 V)": ["normal", 1, 1, 5772, 25.4, 0],
+        "10 Lacertae (O9 V)": ["normal", 17, 8.3, 36000, 7, 0],
+        "Rigel (B8 Ia)": ["normal", 21, 79, 12100, 100, 0],
+        "Achernar (Be, fast rotator)": ["normal", 6.1, 9.16, 15000, 1.55, 0],
+        "Vega (A0 V)": ["normal", 2.15, 2.73, 9500, 0.71, -0.5],
+        "Altair (A7 V, fast rotator)": ["normal", 1.86, 2.01, 7600, 0.324, 0],
+        "Procyon A (F5 IV)": ["normal", 1.5, 2.05, 6530, 23, 0],
+        "EK Draconis (young Sun, fast rotator)": [
+          "normal",
+          1,
+          0.94,
+          5750,
+          2.61,
+          0,
+        ],
+        "Young Sun-like star, 4 day spin": ["normal", 1, 0.95, 5750, 4, 0],
+        "EV Lacertae (flare star, M3.5 V)": [
+          "normal",
+          0.35,
+          0.35,
+          3300,
+          4.38,
+          0,
+          0.6,
+        ],
+        "UV Ceti (flare star, M5.5 V)": [
+          "normal",
+          0.12,
+          0.16,
+          2800,
+          0.23,
+          0,
+          0.75,
+        ],
+        "Epsilon Eridani (K2 V)": ["normal", 0.82, 0.74, 5080, 11.2, -0.1],
+        "AD Leonis (M3 V, active)": ["normal", 0.42, 0.43, 3400, 2.24, 0],
+        "Proxima Centauri (M5 V)": ["normal", 0.122, 0.154, 2990, 83, 0],
+        "TRAPPIST-1 (M8 V)": ["normal", 0.09, 0.12, 2566, 3.3, 0],
+        "Arcturus (K1 III)": ["normal", 1.08, 25.4, 4290, 600, -0.5],
+        "Betelgeuse (M2 Iab)": ["normal", 17, 764, 3600, 13000, 0],
+        "Mira (AGB)": ["agb", 1.2, 350, 3000, 2000, 0],
+        "Carbon star (C-N type)": ["carbon", 2.5, 350, 2800, 2000, 0],
+        "TW Hydrae (T Tauri)": ["ttauri", 0.8, 1.1, 4000, 3.6, 0],
+        "Alpha2 CVn (Ap)": ["ap", 2.97, 2.49, 11600, 5.47, 0],
+        "Delta Cephei": ["cepheid", 4.5, 44, 5900, 100, 0],
+        "RR Lyrae": ["cepheid", 0.65, 5.2, 6600, 20, -1.4],
+        "P Cygni (LBV)": ["wind", 37, 76, 18700, 60, 0],
+        "Wolf-Rayet (WC)": ["wind", 9, 6, 57000, 5, 0],
+        "sdB subdwarf": ["sd", 0.47, 0.2, 28000, 1, 0],
+        "Sirius B (DA white dwarf)": ["wd", 1.02, 0.0084, 25000, 1, 0],
+        "ZZ Ceti (pulsating white dwarf)": ["wd", 0.59, 0.013, 11800, 1.4, 0],
+        "PSR J0030+0451": ["ns", 1.34, 12.7, 1300000, 0.0000564, 0],
+        Magnetar: ["magnetar", 1.4, 12, 4000000, 0.0000868, 0],
+      };
+
+      // Visible colour of a blackbody in linear sRGB, plus luminance
+      function bbRGB(T) {
+        const g = (x, m, a, b) =>
+          Math.exp(-0.5 * ((x - m) * (x < m ? a : b)) ** 2);
+        let X = 0,
+          Y = 0,
+          Z = 0;
+        for (let l = 380; l <= 780; l += 5) {
+          const w = l * 1e-9,
+            e = 1 / (w ** 5 * Math.expm1(C2 / (w * T)));
+          X +=
+            e *
+            (1.056 * g(l, 599.8, 0.0264, 0.0323) +
+              0.362 * g(l, 442, 0.0624, 0.0374) -
+              0.065 * g(l, 501.1, 0.049, 0.0382));
+          Y +=
+            e *
+            (0.821 * g(l, 568.8, 0.0213, 0.0247) +
+              0.286 * g(l, 530.9, 0.0613, 0.0322));
+          Z +=
+            e *
+            (1.217 * g(l, 437, 0.0845, 0.0278) +
+              0.681 * g(l, 459, 0.0385, 0.0725));
+        }
+        return [
+          3.2406 * X - 1.5372 * Y - 0.4986 * Z,
+          -0.9689 * X + 1.8758 * Y + 0.0415 * Z,
+          0.0557 * X - 0.204 * Y + 1.057 * Z,
+          Y,
+        ];
+      }
+
+      // Shaders read colour from a table because integrating a spectrum per pixel is too slow
+      const LUTN = 1024,
+        T0 = 300,
+        T1 = 1e7;
+      const sun = bbRGB(5772);
+      const lut = new Float32Array(LUTN * 4);
+      for (let i = 0; i < LUTN; i++) {
+        const c = bbRGB(T0 * (T1 / T0) ** (i / (LUTN - 1)));
+        for (let k = 0; k < 3; k++) lut[4 * i + k] = Math.max(c[k] / sun[k], 0);
+      }
+      const colAt = (T) => {
+        const i = clamp(
+          Math.round((Math.log(T / T0) / Math.log(T1 / T0)) * (LUTN - 1)),
+          0,
+          LUTN - 1,
+        );
+        return [lut[4 * i], lut[4 * i + 1], lut[4 * i + 2]];
+      };
+
+      function rng(str) {
+        let h = 2166136261;
+        for (const ch of str)
+          h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+        return () => {
+          h = (h + 0x6d2b79f5) >>> 0;
+          let t = Math.imul(h ^ (h >>> 15), 1 | h);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // Espinosa Lara and Rieutord 2011. Returns T multipliers from pole to equator with area mean flux of 1.
+      function gravDark(w) {
+        const rows = [];
+        let sum = 0,
+          area = 0;
+        for (let i = 0; i <= 32; i++) {
+          const th = ((i / 32) * Math.PI) / 2,
+            s = Math.sin(th);
+          let r = 1;
+          for (let k = 0; k < 40 && w > 0; k++) {
+            const f = 1 / (w * w * r) + (r * r * s * s) / 2 - 1 / (w * w) - 0.5;
+            r -= f / (-1 / (w * w * r * r) + r * s * s);
+          }
+          let ratio;
+          if (i === 0) ratio = Math.exp((2 / 3) * w * w * r ** 3);
+          else if (i === 32) ratio = (1 - w * w * r ** 3) ** (-2 / 3);
+          else {
+            const tau =
+              (w * w * r ** 3 * Math.cos(th) ** 3) / 3 +
+              Math.cos(th) +
+              Math.log(Math.tan(th / 2));
+            let lo = 1e-9,
+              hi = Math.PI / 2 - 1e-9;
+            for (let k = 0; k < 60; k++) {
+              const m = (lo + hi) / 2;
+              if (Math.cos(m) + Math.log(Math.tan(m / 2)) < tau) lo = m;
+              else hi = m;
+            }
+            ratio = (Math.tan(lo) / Math.tan(th)) ** 2;
+          }
+          const flux =
+            Math.sqrt(
+              1 / r ** 4 + w ** 4 * r * r * s * s - (2 * w * w * s * s) / r,
+            ) * ratio;
+          // dA includes the tilt between the surface normal and the radius
+          const gr = -1 / (r * r) + w * w * r * s * s,
+            gt = w * w * r * s * Math.cos(th);
+          const dA =
+            ((r * r * s * Math.hypot(gr, gt)) / Math.abs(gr)) *
+            (i === 0 || i === 32 ? 0.5 : 1);
+          sum += flux * dA;
+          area += dA;
+          rows.push(flux);
+        }
+        return rows.map((f) => (f / (sum / area)) ** 0.25);
+      }
+
+      const unit = (lat, lon) => [
+        Math.cos(lat) * Math.cos(lon),
+        Math.sin(lat),
+        -Math.cos(lat) * Math.sin(lon),
+      ];
+
+      function readInputs() {
+        const type = $("type").value,
+          isNs = type === "ns" || type === "magnetar";
+        const num = (id) => {
+          const t = $(id).value.trim();
+          if (t === "") return null;
+          const x = Number(t);
+          if (!Number.isFinite(x)) throw new Error(`Enter a number for ${id}.`);
+          return x;
+        };
+        const M = num("mass"),
+          R = num("rad"),
+          P = num("prot"),
+          L = num("lum"),
+          feh = num("feh") ?? 0;
+        let T = num("teff");
+        if (!(M > 0) || !(R > 0) || !(P > 0))
+          throw new Error("Enter positive mass, radius and rotation period.");
+        const Rm = isNs ? R * 1000 : R * RS;
+        if (T === null && L > 0)
+          T = ((L * LS) / (4 * Math.PI * Rm * Rm * SB)) ** 0.25;
+        if (!(T >= 1800 && T <= 5e6))
+          throw new Error(
+            "Temperature must sit between 1800 K and 5,000,000 K. Enter a temperature or luminosity.",
+          );
+        if ((2 * G * M * MS) / C ** 2 >= Rm / 1.3)
+          throw new Error("This object is too compact for a stable surface.");
+        if (isNs && M > 2.4)
+          throw new Error("Neutron stars stop near 2.3 solar masses.");
+        if (type === "wd" && M > 1.4)
+          throw new Error("White dwarfs stop near 1.4 solar masses.");
+        if (!isNs && type !== "wd" && M < 0.072)
+          throw new Error(
+            "Below 0.072 solar masses this is a brown dwarf. Use your gas giant generator.",
+          );
+        return {
+          type,
+          isNs,
+          M,
+          R,
+          Rm,
+          T,
+          P,
+          feh,
+          L: (4 * Math.PI * Rm * Rm * SB * T ** 4) / LS,
+          cycle: +$("cycle").value,
+          cover: num("cover"),
+          flare: +$("flare").value,
+          ftime: +$("ftime").value,
+          phase: +$("phase").value,
+          mag: +$("mag").value,
+        };
+      }
+
+      function model(s, seed) {
+        const r = rng(seed),
+          gauss = () =>
+            Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r());
+        const { type, M, Rm, P, feh } = s;
+        let T = s.T,
+          R = Rm;
+        if (type === "cepheid") {
+          // Fast rise and slow fall, as in observed light curves
+          const x = s.phase,
+            wave = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8;
+          T *= 0.93 + 0.14 * wave;
+          R *= 1 + 0.05 * Math.sin(2 * Math.PI * x);
+        }
+        const g = (G * M * MS) / R ** 2,
+          logg = Math.log10(g * 100);
+        let w = (Math.sqrt(R ** 3 / (G * M * MS)) * 2 * Math.PI) / (P * 86400);
+        const tooFast = w > 0.97;
+        w = Math.min(w, 0.97);
+        const gd = s.isNs ? Array(33).fill(1) : gravDark(w);
+
+        // Convection needs a partly ionised envelope. White dwarfs keep theirs to higher temperatures.
+        let conv =
+          type === "wd" ? 1 - sstep(12500, 15000, T) : 1 - sstep(6800, 8500, T);
+        if (s.isNs || type === "wind" || type === "sd") conv = 0;
+        const x = Math.max(T - 300 * logg, 100);
+        const gran =
+          (13.5 / (g * 100)) *
+          x ** 1.75 *
+          10 ** (0.05 * (type === "wd" ? -4 : feh)) *
+          1000;
+        const granCon =
+          conv *
+          clamp(
+            0.028 * (T / 5772) ** 0.5 * 10 ** (0.07 * (4.44 - logg)),
+            0.012,
+            0.07,
+          );
+        let giant = sstep(1.3, 0, logg) * (conv > 0 ? 1 : 0);
+        if (type === "agb" || type === "carbon") giant = 1;
+
+        const spots = [];
+        const add = (pos, rad, kind, a, b = 0, cut = [0, 0, 0], cutRad = 0) => {
+          if (spots.length < 220)
+            spots.push([...pos, rad, kind, a, b, 0, ...cut, cutRad]);
+        };
+
+        const tau =
+          10 **
+          (2.33 -
+            1.5 * clamp(M, 0.09, 1.36) +
+            0.31 * clamp(M, 0.09, 1.36) ** 2);
+        const ro = P / tau;
+        const cool =
+          (type === "normal" || type === "ttauri") && T < 7000 && logg > 2;
+        const Tspot = Math.min(-3.58e-5 * T * T + 1.0188 * T + 239.3, T - 150);
+        let cover = 0;
+        if (cool) {
+          cover = 0.25 * Math.min(1, (ro / 0.13) ** -1.82);
+          // Only slow rotators like the Sun show a clear cycle
+          if (ro > 0.8)
+            cover *=
+              0.1 + 1.6 * Math.sin(Math.PI * Math.min(s.cycle / 0.8, 1)) ** 2;
+          if (type === "ttauri") cover = 0.25;
+          if (s.cover !== null) cover = clamp(s.cover / 100, 0, 0.5);
+          const dT = T - Tspot,
+            umbra = Math.max(T - 2.2 * dT, 0.6 * T),
+            pen = T - 0.6 * dT;
+          const full = M < 0.35,
+            fast = ro < 0.3;
+          let left = cover * 4 * Math.PI;
+          const big = clamp(0.025 * (1 + 12 * cover), 0.02, 0.2);
+          // Young fast rotators such as EK Draconis hold a large spot near one pole
+          if (fast || (ro < 0.35 && !full)) {
+            const rad = clamp(0.1 + 0.8 * cover, 0.08, 0.3);
+            if (cover > 0.02) {
+              add(
+                unit(((74 + 8 * r()) * Math.PI) / 180, r() * 2 * Math.PI),
+                rad,
+                0,
+                umbra,
+                pen,
+              );
+              left -= Math.PI * rad * rad;
+            }
+          }
+          while (left > 1e-4 && spots.length < 200) {
+            const hemi = r() < 0.5 ? -1 : 1;
+            let lat;
+            if (full) lat = Math.asin(2 * r() - 1);
+            else if (fast)
+              lat =
+                (hemi * (r() < 0.4 ? 70 + 18 * r() : 15 + 45 * r()) * Math.PI) /
+                180;
+            else
+              lat = (hemi * (28 - 21 * s.cycle + 5 * gauss()) * Math.PI) / 180;
+            const lon = r() * 2 * Math.PI;
+            const rad = clamp(big * Math.exp(0.6 * gauss()), 0.008, 0.35);
+            add(unit(lat, lon), rad, 0, umbra, pen);
+            // Joy's law: the trailing spot sits farther from the equator
+            const sep = rad * 2.8;
+            const lat2 =
+              lat + sep * Math.sin(0.5 * Math.abs(lat)) * (Math.sign(lat) || 1);
+            const rad2 = rad * (0.45 + 0.3 * r());
+            add(
+              unit(lat2, lon - sep / Math.max(Math.cos(lat), 0.3)),
+              rad2,
+              0,
+              umbra,
+              pen,
+            );
+            left -= Math.PI * (rad * rad + rad2 * rad2);
+          }
+        }
+        let flare = null;
+        if (cool && s.flare > 0) {
+          // Flares start between the two poles of an active region. Stars with no spots get a random low latitude site.
+          let site = unit(r() - 0.5, r() * 2 * Math.PI),
+            join = [0, 1, 0];
+          const lead = spots.reduce(
+            (best, p, i) =>
+              Math.abs(p[1]) < 0.8 && p[3] > (spots[best]?.[3] ?? 0) ? i : best,
+            -1,
+          );
+          if (lead >= 0) {
+            const a = spots[lead],
+              near = spots
+                .filter((p) => p !== a)
+                .sort(
+                  (u, v) =>
+                    Math.hypot(u[0] - a[0], u[1] - a[1], u[2] - a[2]) -
+                    Math.hypot(v[0] - a[0], v[1] - a[1], v[2] - a[2]),
+                )[0];
+            if (near) {
+              site = [0, 1, 2].map((i) => a[i] + near[i]);
+              join = [0, 1, 2].map((i) => a[i] - near[i]);
+            }
+          }
+          const norm = (v) => {
+            const n = Math.hypot(...v) || 1;
+            return v.map((x) => x / n);
+          };
+          site = norm(site);
+          const across = norm(
+            join.map(
+              (x, i) =>
+                x -
+                site[i] *
+                  (join[0] * site[0] + join[1] * site[1] + join[2] * site[2]),
+            ),
+          );
+          const along = [
+            site[1] * across[2] - site[2] * across[1],
+            site[2] * across[0] - site[0] * across[2],
+            site[0] * across[1] - site[1] * across[0],
+          ];
+          // Area fraction of the whole surface covered by both ribbons
+          const area = 10 ** (-4 + 2 * s.flare),
+            len = Math.sqrt(12 * area),
+            wide = len / 6;
+          const heat =
+            s.ftime < 0.1 ? s.ftime / 0.1 : Math.exp(-(s.ftime - 0.1) / 0.35);
+          const peak = 9000 + 5000 * s.flare;
+          const temp = T + Math.max(peak - T, 2000) * heat;
+          // Ribbons move apart as the flare ages
+          const gap = wide * (1.2 + 3 * s.ftime);
+          for (const k of [-1, 1]) {
+            const pos = norm(site.map((x, i) => x + k * gap * across[i]));
+            add(pos, len, 4, temp, 0, along, wide);
+          }
+          // Arcade of loops joins the two ribbons. Big flares also throw out a rising filament.
+          const loops = [];
+          const bright =
+            Math.min(s.ftime / 0.1, 1) *
+            Math.exp(-Math.max(s.ftime - 0.1, 0) / 0.8);
+          const arc = (mid, half, high, glow) => {
+            const pts = [];
+            for (let i = 0; i <= 12; i++) {
+              const ang = (i / 12) * Math.PI;
+              const dir = norm(
+                site.map(
+                  (x, k) =>
+                    x + mid * along[k] - half * Math.cos(ang) * across[k],
+                ),
+              );
+              // Last point of each arc carries zero so arcs stay separate
+              pts.push([
+                ...dir.map((x) => x * (1 + high * Math.sin(ang))),
+                i < 12 ? glow : 0,
+              ]);
+            }
+            loops.push(...pts);
+          };
+          let top = 0;
+          for (let i = 0; i < 7; i++) {
+            const high = len * (0.9 + 0.8 * s.ftime) * (0.7 + 0.6 * r());
+            arc(
+              len * (i / 6 - 0.5) * 1.5 + len * 0.08 * (r() - 0.5),
+              gap * (0.85 + 0.3 * r()),
+              high,
+              bright,
+            );
+            top = Math.max(top, high);
+          }
+          if (s.flare >= 0.5 && s.ftime > 0.05) {
+            const high = len * (1.2 + 3 * s.ftime);
+            arc(0, len * 0.8, high, bright * 0.8);
+            top = Math.max(top, high);
+          }
+          flare = { site, temp, area, loops, top };
+        }
+        if (type === "ttauri") {
+          // Funnel flows land near the magnetic poles, which are tilted from the spin axis
+          const lon = r() * 6.28,
+            lat = 1.05 + 0.3 * r();
+          add(unit(lat, lon), 0.14, 1, 8500);
+          add(unit(-lat, lon + Math.PI), 0.11, 1, 8500);
+        }
+        if (type === "ap") {
+          const lon = r() * 6.28,
+            lat = 0.4 + 0.6 * r();
+          for (const k of [1, -1]) {
+            add(unit(k * lat, lon + (k < 0 ? Math.PI : 0)), 0.7, 2, 0.045);
+            for (let i = 0; i < 4; i++)
+              add(
+                unit(Math.asin(2 * r() - 1), r() * 6.28),
+                0.2 + 0.3 * r(),
+                2,
+                k * 0.03,
+              );
+          }
+        }
+        if (type === "wd" && s.cover > 0) {
+          add(
+            unit(0.9, r() * 6.28),
+            Math.acos(1 - 2 * clamp(s.cover / 100, 0, 0.4)),
+            2,
+            -0.12,
+          );
+        }
+        if (type === "ns") {
+          const lon = r() * 6.28;
+          add(unit(-0.66, lon), 0.09, 1, T);
+          // A crescent is a disc with a second disc cut out
+          add(
+            unit(-1.15, lon + 2.7),
+            0.42,
+            3,
+            T * 0.98,
+            0,
+            unit(-1.29, lon + 2.7),
+            0.4,
+          );
+        }
+        if (type === "magnetar") {
+          for (let i = 0; i < 3; i++)
+            add(
+              unit(Math.asin(2 * r() - 1), r() * 6.28),
+              0.1 + 0.2 * r(),
+              1,
+              T * 1.5,
+            );
+        }
+
+        // Neutron star surface away from the hot spots is far colder
+        const base = type === "ns" ? T * 0.3 : T;
+        const puls = type === "wd" && T > 10500 && T < 12800 ? 0.025 : 0;
+        const wind =
+          type === "wind"
+            ? 0.035
+            : !s.isNs && type !== "wd" && T > 15000
+              ? 0.006
+              : 0;
+        const tint = type === "carbon" ? [1, 0.72, 0.4] : [1, 1, 1];
+        const temps = [base * Math.min(...gd), base * Math.max(...gd)];
+        for (const p of spots) {
+          if (p[4] === 0) temps.push(p[5]);
+          if (p[4] === 1 || p[4] === 3 || p[4] === 4) temps.push(p[5]);
+        }
+        const swing = Math.max(
+          granCon * 1.5 + giant * 0.12 + puls + wind,
+          0.02,
+        );
+        return {
+          s,
+          flare,
+          T,
+          base,
+          g,
+          logg,
+          w,
+          gd,
+          gran,
+          granCon,
+          giant,
+          spots,
+          ro,
+          cover,
+          Tspot,
+          cool,
+          puls,
+          wind,
+          tint,
+          tooFast,
+          R,
+          q: 1 / (1 + (w * w) / 2),
+          granF: R / (gran * s.mag),
+          tlo: Math.min(...temps) * (1 - swing),
+          thi: Math.max(...temps) * (1 + swing),
+          peak: s.isNs ? Math.max(...temps) : base * Math.max(...gd),
+          off: [r() * 40, r() * 40, r() * 40],
+        };
+      }
+
+      const VS = `#version 300 es
+in vec2 a;
+void main(){gl_Position=vec4(a,0.,1.);}`;
+
+      const FS = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform vec2 res; uniform float y0, base, granF, granCon, giant, wind, puls, tlo, thi, expo, norm, carbon;
+uniform float gd[33];
+uniform int mode, nspot;
+uniform vec3 off, tint;
+uniform sampler2D lut, spot;
+out vec4 o;
+const float PI=3.14159265;
+vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
+float cg(vec3 c,vec3 d){return dot(h33(c)*2.-1.,d);}
+float gn(vec3 p){
+  vec3 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
+  return 1.6*mix(mix(mix(cg(i,f),cg(i+vec3(1,0,0),f-vec3(1,0,0)),u.x),mix(cg(i+vec3(0,1,0),f-vec3(0,1,0)),cg(i+vec3(1,1,0),f-vec3(1,1,0)),u.x),u.y),
+    mix(mix(cg(i+vec3(0,0,1),f-vec3(0,0,1)),cg(i+vec3(1,0,1),f-vec3(1,0,1)),u.x),mix(cg(i+vec3(0,1,1),f-vec3(0,1,1)),cg(i+vec3(1,1,1),f-vec3(1,1,1)),u.x),u.y),u.z);
+}
+float fbm(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*gn(p);p=p*2.07+7.3;a*=.5;}return s;}
+// Convection cells: bright rising centres and narrow dark sinking lanes, mean near zero
+float cells(vec3 p){
+  vec3 i=floor(p),f=fract(p);
+  float a=8.,b=8.;
+  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec3 c=vec3(x,y,z),d=c+h33(i+c)-f;
+    float l=dot(d,d);
+    if(l<a){b=a;a=l;}else if(l<b)b=l;
+  }
+  float e=sqrt(b)-sqrt(a);
+  return smoothstep(0.,.35,e)-.68;
+}
+vec3 bb(float T){
+  float x=clamp(log(T/300.)/log(1e7/300.),0.,1.)*1023.;
+  int i=int(x);
+  return mix(texelFetch(lut,ivec2(i,0),0).rgb,texelFetch(lut,ivec2(min(i+1,1023),0),0).rgb,fract(x));
+}
+void main(){
+  vec2 fc=gl_FragCoord.xy+vec2(0.,y0);
+  float lon=(fc.x/res.x-.5)*2.*PI, lat=(fc.y/res.y-.5)*PI;
+  vec3 p=vec3(cos(lat)*cos(lon),sin(lat),-cos(lat)*sin(lon));
+  float px=2.*PI/res.x;
+  float col=(PI*.5-abs(lat))/(PI*.5)*32.;
+  int k=min(int(col),31);
+  float T=base*mix(gd[k],gd[k+1],col-float(k));
+  float fac=0.;
+  // Cells under two pixels wide average toward the mean, as in a real image
+  if(granCon>0.){
+    float vis=clamp(1./(granF*px*2.),0.,1.);
+    if(vis>.12){
+      vec3 q=p*granF+off;
+      q+=.25*vec3(gn(q*.7),gn(q*.7+5.),gn(q*.7+9.));
+      T*=1.+granCon*1.8*cells(q)*vis;
+    }else T*=1.+granCon*.6*gn(p/(px*3.)+off)*vis;
+  }
+  if(giant>0.){
+    vec3 q=p*2.2+off;
+    q+=.55*vec3(fbm(q),fbm(q+11.),fbm(q+23.));
+    T*=1.+giant*(.11*cells(q)+.09*fbm(q*2.3));
+  }
+  if(wind>0.)T*=1.+wind*2.*fbm(p*7.+off+fbm(p*3.+off));
+  // Dipole-like g-mode pattern (l=2, m=1)
+  if(puls>0.)T*=1.+puls*3.*p.y*p.x;
+  vec3 rag=vec3(gn(p*90.+off),gn(p*90.+off+4.),gn(p*90.+off+8.));
+  for(int i=0;i<nspot;i++){
+    vec4 a=texelFetch(spot,ivec2(0,i),0),b=texelFetch(spot,ivec2(1,i),0);
+    float d=length(p-a.xyz),r=a.w;
+    int kind=int(b.x+.5);
+    if(d>r*(kind==0?3.5:1.5))continue;
+    float soft=max(px,r*.06);
+    float dd=d*(1.+.22*gn(p*(2.5/r)+off)+.05*rag.x);
+    if(kind==0){
+      float pen=1.-smoothstep(r-soft,r+soft,dd);
+      float um=1.-smoothstep(r*.45-soft,r*.45+soft,dd);
+      float fil=1.+.04*gn(p*(14./r));
+      T=mix(T,b.z*fil,pen);
+      T=mix(T,b.y,um);
+      // Faculae surround active regions
+      fac=max(fac,(1.-smoothstep(r*1.4,r*3.3,dd))*(1.-pen)*smoothstep(0.,.4,gn(p*(5./r)+2.)+.1));
+    }else if(kind==1){
+      T=mix(T,b.y,1.-smoothstep(r*.55,r*1.25,dd));
+    }else if(kind==2){
+      T*=1.+b.y*(1.-smoothstep(r*.3,r*1.3,d*(1.+.5*gn(p*3.+off))));
+    }else if(kind==4){
+      vec4 cut=texelFetch(spot,ivec2(2,i),0);
+      vec3 v=p-a.xyz;
+      float al=dot(v,cut.xyz);
+      vec3 side=normalize(cross(a.xyz,cut.xyz));
+      // Ragged, curved ribbon with bright knots at the loop footpoints
+      float ac=dot(v,side)+cut.w*(1.4*gn(p*(3./r)+off)+.6*(al/r)*(al/r));
+      float w=max(cut.w*(1.+.6*gn(p*(9./r)+3.)),px*.8);
+      float e=length(vec2(al/r,ac/w));
+      float m=1.-smoothstep(.6,1.3,e);
+      float knot=.82+.3*smoothstep(-.2,.5,gn(p*(14./r)+7.));
+      T=mix(T,b.y*knot,m);
+      T*=1.+.025*(1.-smoothstep(.8,1.8,e))*(1.-m);
+    }else{
+      vec4 cut=texelFetch(spot,ivec2(2,i),0);
+      float m=(1.-smoothstep(r-soft,r+soft,d))*smoothstep(cut.w-soft,cut.w+soft,length(p-cut.xyz));
+      T=mix(T,b.y,m);
+    }
+  }
+  // Mode 3 feeds the sphere preview: 16 bit log temperature plus faculae
+  if(mode==3){
+    float v=floor(clamp(log(T/300.)/log(1e7/300.),0.,1.)*65535.+.5);
+    o=vec4(floor(v/256.)/255.,mod(v,256.)/255.,fac,1.);
+    return;
+  }
+  if(mode==2){o=vec4(vec3(clamp((T-tlo)/(thi-tlo),0.,1.)),1.);return;}
+  if(mode==1)T=max(base+(T-base)*3.,800.);
+  vec3 c=bb(T)*tint*norm*expo;
+  // Keeps hue when a channel would clip
+  c/=max(1.,max(c.r,max(c.g,c.b)));
+  c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+  o=vec4(c+(h33(vec3(fc,1.)).x-.5)/255.,1.);
+}`;
+
+      // Ray traces an oblate star, with light bending for compact objects
+      const BALL = `#version 300 es
+precision highp float;
+uniform sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
+uniform vec3 tint;
+uniform float zoom;
+uniform int npt;
+uniform vec4 pts[104];
+out vec4 o;
+const float PI=3.14159265;
+float planck(float T,float l){return 1./(exp(min(1.4388e-2/(l*T),80.))-1.);}
+vec3 surface(vec2 s){
+  vec3 n,view=rot*vec3(0.,0.,1.);
+  float mu;
+  if(u>0.){
+    float d=length(s);
+    if(d>1.)return vec3(0.);
+    mu=sqrt(1.-d*d);
+    float cp=clamp(1.-(1.-mu)/(1.-u),-1.,1.);
+    vec2 dir=d>0.?s/d:vec2(1.,0.);
+    n=rot*vec3(dir*sqrt(1.-cp*cp),cp);
+  }else{
+    vec3 ro=rot*vec3(s,3.),rd=-view;
+    vec3 k=vec3(1.,1./q,1.);
+    vec3 a=ro*k,b=rd*k;
+    float A=dot(b,b),B=dot(a,b),D=B*B-A*(dot(a,a)-1.);
+    if(D<0.)return vec3(0.);
+    n=ro+rd*((-B-sqrt(D))/A);
+    mu=max(dot(normalize(n*k*k),view),0.);
+    n=normalize(n);
+  }
+  float lat=asin(clamp(n.y,-1.,1.)),lon=atan(-n.z,n.x);
+  vec3 tx=textureLod(t,vec2(lon/(2.*PI)+.5,lat/PI+.5),0.).rgb;
+  float T=300.*exp((tx.r*65280.+tx.g*255.)/65535.*log(1e7/300.));
+  // Gravitational redshift
+  T*=sqrt(1.-u);
+  vec3 wl=vec3(610e-9,550e-9,465e-9),c;
+  float top=T*pow(.75*((limb>.5?mu:.6667)+.6667),.25);
+  for(int i=0;i<3;i++)c[i]=planck(top,wl[i])/planck(5772.,wl[i]);
+  c*=1.+tx.b*.25*(1.-mu)*limb;
+  c*=tint*norm*expo;
+  c/=max(1.,max(c.r,max(c.g,c.b)));
+  c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+  return c;
+}
+void main(){
+  vec2 s=(gl_FragCoord.xy-.5*res)/(.5*res.x)*zoom;
+  vec3 c=surface(s);
+  // Points arrive in view space, so z decides what the star hides
+  float rr=dot(s,s),front=rr<1.?sqrt(1.-rr):-9.,glow=0.,halo=0.;
+  for(int i=0;i+1<npt;i++){
+    vec4 a=pts[i],b=pts[i+1];
+    if(a.w<=0.)continue;
+    vec2 ab=b.xy-a.xy;
+    float h=clamp(dot(s-a.xy,ab)/max(dot(ab,ab),1e-9),0.,1.);
+    if(mix(a.z,b.z,h)<front)continue;
+    float d=length(s-a.xy-ab*h);
+    glow=max(glow,a.w*exp(-pow(d/.007,2.)));
+    halo=max(halo,a.w*exp(-pow(d/.028,2.)));
+  }
+  float seen=rr<1.?.45:1.;
+  c=mix(c,vec3(1.,.36,.42),clamp((glow+halo*.45)*seen,0.,1.));
+  c+=vec3(.25,.2,.2)*glow*glow*seen;
+  o=vec4(c,1.);
+}`;
+
+      function setup(cv, fs) {
+        const gl = cv.getContext("webgl2", {
+          antialias: false,
+          alpha: false,
+          preserveDrawingBuffer: true,
+          powerPreference: "high-performance",
+        });
+        if (!gl) throw new Error("Your browser lacks WebGL2.");
+        const p = gl.createProgram();
+        for (const [kind, src] of [
+          [gl.VERTEX_SHADER, VS],
+          [gl.FRAGMENT_SHADER, fs],
+        ]) {
+          const sh = gl.createShader(kind);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
+            throw new Error(gl.getShaderInfoLog(sh));
+          gl.attachShader(p, sh);
+        }
+        gl.linkProgram(p);
+        gl.useProgram(p);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+          gl.STATIC_DRAW,
+        );
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        const loc = (n) => gl.getUniformLocation(p, n);
+        return { gl, loc };
+      }
+
+      function floatTex(gl, slot, w, h, data) {
+        gl.activeTexture(gl.TEXTURE0 + slot);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA32F,
+          w,
+          h,
+          0,
+          gl.RGBA,
+          gl.FLOAT,
+          data,
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+
+      let mapGl,
+        ball,
+        spotTex,
+        ballTex,
+        cur = null,
+        job = 0;
+      const glCv = document.createElement("canvas");
+      const map = $("map"),
+        mapCtx = map.getContext("2d");
+
+      async function renderTiles(m, W, H, mode, out) {
+        const { gl, loc } = mapGl,
+          id = job;
+        // Small tiles stop the GPU driver from timing out
+        const th = clamp(Math.floor(2e7 / (W * (20 + m.spots.length))), 8, 256);
+        glCv.width = W;
+        glCv.height = mode === 3 ? H : th;
+        const data = new Float32Array(Math.max(m.spots.length, 1) * 12);
+        m.spots.forEach((s, i) => data.set(s, i * 12));
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, spotTex);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA32F,
+          3,
+          Math.max(m.spots.length, 1),
+          0,
+          gl.RGBA,
+          gl.FLOAT,
+          data,
+        );
+        gl.uniform2f(loc("res"), W, H);
+        gl.uniform1i(loc("mode"), mode);
+        gl.uniform1i(loc("nspot"), m.spots.length);
+        gl.uniform1fv(loc("gd"), m.gd);
+        gl.uniform3fv(loc("off"), m.off);
+        gl.uniform3fv(loc("tint"), m.tint);
+        for (const k of [
+          "base",
+          "granF",
+          "granCon",
+          "giant",
+          "wind",
+          "puls",
+          "tlo",
+          "thi",
+        ])
+          gl.uniform1f(loc(k), m[k]);
+        gl.uniform1f(loc("expo"), +$("expo").value);
+        gl.uniform1f(loc("norm"), m.norm);
+        for (let y = 0; y < H; y += th) {
+          if (id !== job) return false;
+          const rows = Math.min(th, H - y);
+          gl.viewport(0, mode === 3 ? y : 0, W, rows);
+          // In the full frame pass gl_FragCoord already holds the row
+          gl.uniform1f(loc("y0"), mode === 3 ? 0 : y);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          if (out)
+            out.drawImage(
+              glCv,
+              0,
+              th - rows,
+              W,
+              rows,
+              0,
+              H - y - rows,
+              W,
+              rows,
+            );
+          $("status").textContent =
+            `Rendering ${Math.round((100 * (y + rows)) / H)}%`;
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        return id === job;
+      }
+
+      let yaw = Math.PI / 2,
+        pitch = 0.25;
+      function drawBall() {
+        if (!cur) return;
+        const { gl, loc } = ball;
+        const cy = Math.cos(yaw),
+          sy = Math.sin(yaw),
+          cp = Math.cos(pitch),
+          sp = Math.sin(pitch);
+        const u = cur.s.isNs ? (2 * G * cur.s.M * MS) / (C * C * cur.R) : 0;
+        gl.uniformMatrix3fv(loc("rot"), false, [
+          cy,
+          0,
+          -sy,
+          -sy * sp,
+          cp,
+          -cy * sp,
+          sy * cp,
+          sp,
+          cy * cp,
+        ]);
+        gl.uniform2f(loc("res"), gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.uniform1f(loc("q"), cur.q);
+        gl.uniform1f(loc("u"), u);
+        gl.uniform1f(loc("limb"), $("limb").checked ? 1 : 0);
+        // Disk centre sets the exposure, so the darker limb keeps its contrast. Redshift lowers the observed temperature.
+        const top =
+          cur.peak * Math.sqrt(1 - u) * ($("limb").checked ? 1.25 ** 0.25 : 1);
+        const c = [610, 550, 465].map(
+          (l, i) =>
+            (Math.expm1(C2 / (l * 1e-9 * 5772)) /
+              Math.expm1(C2 / (l * 1e-9 * top))) *
+            cur.tint[i],
+        );
+        gl.uniform1f(loc("norm"), 1 / Math.max(...c));
+        gl.uniform1f(loc("expo"), +$("expo").value);
+        gl.uniform3fv(loc("tint"), cur.tint);
+        // Columns of the rotation matrix turn star coordinates into view coordinates
+        const cols = [
+          [cy, 0, -sy],
+          [-sy * sp, cp, -cy * sp],
+          [sy * cp, sp, cy * cp],
+        ];
+        const loops = cur.flare && $("loops").checked ? cur.flare.loops : [];
+        const pts = new Float32Array(104 * 4);
+        loops.forEach((v, i) =>
+          pts.set(
+            [...cols.map((c) => c[0] * v[0] + c[1] * v[1] + c[2] * v[2]), v[3]],
+            i * 4,
+          ),
+        );
+        gl.uniform4fv(loc("pts"), pts);
+        gl.uniform1i(loc("npt"), loops.length);
+        gl.uniform1f(
+          loc("zoom"),
+          loops.length ? Math.max(1.08, 1.06 + cur.flare.top) : 1.08,
+        );
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      function showValues(m) {
+        const s = m.s,
+          f = (x) =>
+            x >= 1e5 || x < 0.001 ? x.toExponential(3) : +x.toPrecision(4);
+        const rows = [
+          ["Temperature", f(m.T) + " K"],
+          ["Luminosity", f(s.L) + " solar"],
+          ["log g (cgs)", f(m.logg)],
+          ["Break-up fraction", f(m.w)],
+          ["Equator to polar radius", f(1 / m.q)],
+          [
+            "Pole and equator T",
+            `${f(m.base * m.gd[0])} K, ${f(m.base * m.gd[32])} K`,
+          ],
+        ];
+        if (m.granCon > 0)
+          rows.push(
+            ["Granule size", f(m.gran / 1000) + " km"],
+            ["Granules on surface", f(4 * Math.PI * (m.R / m.gran) ** 2)],
+          );
+        if (m.cool)
+          rows.push(
+            ["Rossby number", f(m.ro)],
+            ["Spot coverage", f(m.cover * 100) + "%"],
+            ["Mean spot T", f(m.Tspot) + " K"],
+            [
+              "Surface shear",
+              f(Math.min(0.07 * (m.T / 5772) ** 8.9, 0.6)) + " rad/day",
+            ],
+          );
+        if (m.flare)
+          rows.push(
+            ["Flare ribbon T", f(m.flare.temp) + " K"],
+            ["Flare area", f(m.flare.area * 100) + "% of surface"],
+          );
+        if (s.flare > 0 && !m.flare)
+          rows.push([
+            "Flare",
+            "none, flares apply to cool dwarfs, subgiants and T Tauri stars",
+          ]);
+        if (s.isNs)
+          rows.push([
+            "Redshift z",
+            f(1 / Math.sqrt(1 - (2 * G * s.M * MS) / (C * C * m.R)) - 1),
+          ]);
+        if ($("mode").value === "2")
+          rows.push([
+            "Grey scale",
+            `black ${f(m.tlo)} K, white ${f(m.thi)} K, linear`,
+          ]);
+        $("vals").innerHTML = rows
+          .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+          .join("");
+      }
+
+      async function generate() {
+        job++;
+        const id = job;
+        try {
+          const s = readInputs();
+          const seed =
+            $("seed").value.trim() || String(Math.floor(Math.random() * 1e9));
+          const m = model(s, seed);
+          m.seed = seed;
+          const hot = colAt(m.peak);
+          m.norm = 1 / Math.max(...hot.map((v, i) => v * m.tint[i]));
+          showValues(m);
+          $("dl").disabled = true;
+          const W = +$("res").value,
+            H = W / 2;
+          map.width = W;
+          map.height = H;
+          if (!(await renderTiles(m, W, H, +$("mode").value, mapCtx))) return;
+          if (!(await renderTiles(m, 2048, 1024, 3, null))) return;
+          const { gl } = ball;
+          gl.bindTexture(gl.TEXTURE_2D, ballTex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            glCv,
+          );
+          cur = m;
+          if (m.flare) {
+            const [x, y, z] = m.flare.site;
+            const lat = Math.asin(y);
+            pitch = lat * 0.3;
+            // Place the flare 70 degrees from disk centre at any latitude
+            const turn = Math.acos(
+              clamp(
+                (Math.cos(1.22) - y * Math.sin(pitch)) /
+                  (Math.cos(lat) * Math.cos(pitch)),
+                -1,
+                1,
+              ),
+            );
+            yaw = Math.atan2(-z, x) + Math.PI / 2 + turn;
+          }
+          drawBall();
+          const notes = [`Done. Seed ${seed}.`];
+          if (m.tooFast)
+            notes.push(
+              "This period exceeds break-up speed. The map uses 97% of break-up.",
+            );
+          if (m.granCon > 0 && (m.granF * 2 * Math.PI) / W > 0.5)
+            notes.push(
+              "Granules are smaller than two pixels here. Raise magnification to see them.",
+            );
+          $("status").textContent = notes.join("\n");
+          $("dl").disabled = false;
+        } catch (e) {
+          if (id === job) $("status").textContent = e.message;
+        }
+      }
+
+      function usePreset(name) {
+        const p = PRESETS[name];
+        if (!p) return;
+        const [type, mass, rad, teff, prot, feh, flare = 0] = p;
+        $("flare").value = flare;
+        $("ftime").value = 0.1;
+        $("type").value = type;
+        $("mass").value = mass;
+        $("rad").value = rad;
+        $("teff").value = teff;
+        $("lum").value = "";
+        $("prot").value = prot;
+        $("feh").value = feh;
+        $("cover").value = "";
+        labels();
+      }
+      function labels() {
+        const ns = ["ns", "magnetar"].includes($("type").value);
+        $("radLab").textContent = ns
+          ? "Radius (km)"
+          : "Equatorial radius (solar radii)";
+        $("teffLab").textContent = ns
+          ? "Surface or hot spot temperature (K)"
+          : "Effective temperature (K)";
+      }
+
+      // Reads the first Star block of a Space Engine catalog
+      function importSC(text) {
+        const body = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+        const at = body.search(/^\s*Star\b/m);
+        if (at < 0) throw new Error("No Star block in this file.");
+        let block = "",
+          depth = 0;
+        for (const ch of body.slice(at)) {
+          if (ch === "{") depth++;
+          else if (ch === "}" && --depth === 0) break;
+          else if (depth === 1) block += ch;
+        }
+        const get = (key) => {
+          const hit = block.match(
+            new RegExp(`^\\s*${key}\\s+"?([-+\\d.eE]+)`, "m"),
+          );
+          return hit ? Number(hit[1]) : null;
+        };
+        const kind = (block.match(/^\s*Class\s+"([^"]+)"/m) || [])[1] || "";
+        if (/^X/i.test(kind))
+          throw new Error("Black holes have no surface to map.");
+        const type = /^Q|^N/i.test(kind)
+          ? "ns"
+          : /^D/i.test(kind)
+            ? "wd"
+            : /^W/i.test(kind)
+              ? "wind"
+              : /^C/i.test(kind)
+                ? "carbon"
+                : "normal";
+        const mass =
+          get("MassSol") ?? (get("Mass") ? get("Mass") / 332946 : null);
+        const km =
+          get("Radius") ?? (get("RadSol") ? (get("RadSol") * RS) / 1000 : null);
+        const hours = get("RotationPeriod");
+        $("type").value = type;
+        labels();
+        $("mass").value = mass ?? "";
+        $("rad").value = km
+          ? +(type === "ns" ? km : (km * 1000) / RS).toPrecision(5)
+          : "";
+        $("teff").value = get("Teff") ?? get("Temperature") ?? "";
+        $("lum").value = get("Luminosity") ?? get("LumBol") ?? "";
+        $("prot").value = hours ? Math.abs(hours) / 24 : "";
+        $("feh").value = get("FeH") ?? 0;
+        $("preset").value = "";
+      }
+
+      for (const name of ["", ...Object.keys(PRESETS)])
+        $("preset").add(new Option(name || "Custom", name));
+      $("preset").addEventListener("change", () => {
+        usePreset($("preset").value);
+        generate();
+      });
+      $("type").addEventListener("change", labels);
+      for (const id of ["type", "mass", "rad", "teff", "lum", "prot", "feh"])
+        $(id).addEventListener("input", () => {
+          $("preset").value = "";
+        });
+      $("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        generate();
+      });
+      $("limb").addEventListener("change", drawBall);
+      $("loops").addEventListener("change", drawBall);
+      $("dl").addEventListener("click", () => {
+        map.toBlob((blob) => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `star-${($("preset").value || "custom").replace(/[^\w+-]+/g, "_")}-${cur.seed}-${map.width}x${map.height}.png`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        });
+      });
+      $("imp").addEventListener("click", () => $("impf").click());
+      $("impf").addEventListener("change", async (e) => {
+        try {
+          importSC(await e.target.files[0].text());
+          generate();
+        } catch (err) {
+          $("status").textContent = err.message;
+        }
+        e.target.value = "";
+      });
+      let drag = null;
+      $("ball").addEventListener("pointerdown", (e) => {
+        drag = [e.clientX, e.clientY];
+        $("ball").setPointerCapture(e.pointerId);
+      });
+      $("ball").addEventListener("pointerup", () => {
+        drag = null;
+      });
+      $("ball").addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        yaw -= (e.clientX - drag[0]) * 0.006;
+        pitch = clamp(pitch + (e.clientY - drag[1]) * 0.006, -1.55, 1.55);
+        drag = [e.clientX, e.clientY];
+        drawBall();
+      });
+
+      try {
+        mapGl = setup(glCv, FS);
+        ball = setup($("ball"), BALL);
+        const { gl, loc } = mapGl;
+        floatTex(gl, 0, LUTN, 1, lut);
+        floatTex(gl, 1, 3, 1, new Float32Array(12));
+        spotTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        gl.uniform1i(loc("lut"), 0);
+        gl.uniform1i(loc("spot"), 1);
+        ballTex = ball.gl.createTexture();
+        ball.gl.bindTexture(ball.gl.TEXTURE_2D, ballTex);
+        for (const [k, v] of [
+          ["MIN_FILTER", "LINEAR"],
+          ["MAG_FILTER", "LINEAR"],
+          ["WRAP_S", "REPEAT"],
+          ["WRAP_T", "CLAMP_TO_EDGE"],
+        ]) {
+          ball.gl.texParameteri(
+            ball.gl.TEXTURE_2D,
+            ball.gl["TEXTURE_" + k],
+            ball.gl[v],
+          );
+        }
+        $("preset").value = "Sun (G2 V)";
+        usePreset("Sun (G2 V)");
+        generate();
+      } catch (e) {
+        $("status").textContent = e.message;
+      }
+    </script>
+  </body>
+</html>

@@ -32,6 +32,9 @@ html {
   padding: 30px 34px;
   width: 80vw;
   max-width: 780px;
+  box-sizing: border-box;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .card h1 {
@@ -74,6 +77,17 @@ html {
   line-height: 1.4;
 }
 
+summary {
+  cursor: pointer;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+details p {
+  margin: 0 0 8px 18px;
+  font-size: 14px;
+}
+
 li a,
 .intro a {
   color: rgb(142, 198, 232);
@@ -91,13 +105,13 @@ li a:hover,
   html {
     overflow-y: auto;
     height: auto;
-    min-height: 100%;
   }
 
-  .bg-image {
+  /* Keeps the photo behind the card while the page scrolls */
+  #bg-image {
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
+    height: 100lvh;
     z-index: -1;
   }
 
@@ -106,6 +120,7 @@ li a:hover,
     transform: none;
     width: auto;
     margin: 40px 16px;
+    padding: 24px 20px;
   }
 
   .grid {
