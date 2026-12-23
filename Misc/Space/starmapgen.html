@@ -2095,6 +2095,73 @@ void main(){
           .join("");
       }
 
+      // One line for each feature on this map, so you know what you are looking at
+      function explain(m, W) {
+        const list = [],
+          type = m.s.type,
+          grey = m.mode === 2;
+        const tone = (colour) => (grey ? "bright" : colour);
+        const spots = m.spots.filter((p) => p[4] === 0);
+        const seen = m.granCon > 0 && (m.granF * 2 * Math.PI) / W <= 0.25;
+        if (seen)
+          list.push(
+            "The small cells are granules. Hot gas rises in the bright centres, cools, then sinks down the darker lanes.",
+          );
+        if (m.giant > 0)
+          list.push(
+            "The large blotches are giant convection cells. Swollen stars have only a few across each side.",
+          );
+        if (spots.length)
+          list.push(
+            "The dark spots are starspots. Magnetic fields slow the flow of heat, so these areas stay cooler. The darkest centre is the umbra and the paler ring is the penumbra.",
+          );
+        if (spots.some((p) => Math.abs(p[1]) > 0.93 && p[3] > 0.07))
+          list.push(
+            "The large spot near one pole is a polar spot, seen on fast spinning stars.",
+          );
+        if (m.flare)
+          list.push(
+            `The ${tone(m.flare.temp > 7500 ? "blue-white" : "warm")} ragged streaks are flare ribbons. Energy from snapping magnetic field lines heats the surface where the flare loops touch down.`,
+          );
+        if (type === "ttauri")
+          list.push(
+            `The ${tone("blue-white")} oval patches near the poles are accretion spots. The magnetic field funnels gas from the surrounding disk onto the star, and the impact heats these areas.`,
+          );
+        if (type === "ap")
+          list.push(
+            "The broad light and dark patches are areas where the magnetic field gathers certain elements, such as silicon. These change how much light escapes.",
+          );
+        if (type === "wd" && m.s.cover > 0)
+          list.push(
+            "The darker cap is a patch of heavier elements on the white dwarf.",
+          );
+        if (type === "ns")
+          list.push(
+            "The bright circle and crescent are hot spots, where particles stream back along the magnetic field and hit the surface.",
+          );
+        if (type === "magnetar")
+          list.push(
+            "The bright patches are hot spots, heated by the decay and twisting of an extreme magnetic field.",
+          );
+        if (m.ld)
+          list.push(
+            "The stripes are cloud bands, and the ovals are storms. Thick clouds of silicate and iron look darker. Gaps show hotter, brighter layers below.",
+          );
+        if (m.wind > 0.01)
+          list.push(
+            "The mottling is turbulence at the base of a thick stellar wind.",
+          );
+        if (m.puls > 0)
+          list.push(
+            "The broad light and dark areas are a pulsation wave moving through the star.",
+          );
+        if (m.gd[0] / m.gd[32] > 1.03)
+          list.push(
+            "The poles are brighter than the equator because fast spin flattens the star. This is gravity darkening.",
+          );
+        return list;
+      }
+
       async function generate() {
         let s, age;
         try {
@@ -2172,6 +2239,7 @@ void main(){
             notes.push(
               `Only ${(100 * placed).toFixed(1)}% spot coverage fits without stacking spots.`,
             );
+          notes.push(...explain(m, W));
           $("status").textContent = notes.join("\n");
           $("dl").disabled = false;
           $("busy").hidden = true;
