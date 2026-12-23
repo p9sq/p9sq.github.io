@@ -586,7 +586,7 @@
             />
           </div>
           <div class="row wide">
-            <label for="phase">Pulsation phase (0 to 1)</label
+            <label for="phase">Pulsation phase (0 is peak light)</label
             ><input
               id="phase"
               type="range"
@@ -706,16 +706,20 @@
         </p>
         <p>
           Starspots: mean spot temperature is -0.0000358 T^2 + 1.0188 T + 239.3
-          (Herbst et al. 2021). Coverage follows the Rossby number with the
-          convective turnover time of Wright et al. 2018. The coverage curve is
-          tuned to the Sun and saturated stars. Spot groups follow the seven
-          modified Zurich classes, in the proportions counted on the Sun. Age
-          sets the rotation period of Sun-like dwarfs by gyrochronology (Mamajek
-          and Hillenbrand 2008). Spots sit side by side. Large ones share a
-          penumbra while their dark centres stay apart, and they do not stack.
-          Spot latitudes drift toward the equator through the cycle. Umbrae hold
-          a dark core, light bridges and bright dots, as seen on the Sun. Their
-          layout on other stars is an estimate. Fast rotators gain polar spots.
+          (Herbst et al. 2021). Below 4,000 K that fit loses contrast, so spots
+          sit at 86 percent of Teff (Rackham et al. 2018), blending from 5,000
+          K. Coverage follows the Rossby number with the convective turnover
+          time of Wright et al. 2018. The coverage curve is tuned to the Sun and
+          saturated stars. Spot groups follow the seven modified Zurich classes,
+          in the proportions counted on the Sun. Age sets the rotation period of
+          Sun-like dwarfs by gyrochronology (Mamajek and Hillenbrand 2008).
+          Spots sit side by side. Large ones share a penumbra while their dark
+          centres stay apart, and they do not stack. A dark centre spans about
+          40 percent of its spot, from the measured penumbra to umbra area ratio
+          of 5.5. Spot latitudes drift toward the equator through the cycle.
+          Umbrae hold a dark core, light bridges and bright dots, as seen on the
+          Sun. Their layout on other stars is an estimate. Fast rotators gain
+          polar spots.
         </p>
         <p>
           L-type brown dwarfs: 1300 to 2300 K. Their spots are clouds of
@@ -746,7 +750,7 @@
         </p>
         <p>
           Fast rotators: Roche shape and the gravity darkening model of Espinosa
-          Lara and Rieutord 2011.
+          Lara and Rieutord 2011. Convective stars darken less (Lucy 1967).
         </p>
         <p>
           Limb darkening: grey Eddington atmosphere, T^4(tau) = 3/4 Teff^4 (tau
@@ -761,8 +765,8 @@
         <p>
           Estimates with weak observational support: Wolf-Rayet and LBV wind
           texture, Ap patch layout, magnetar hot spots, pulsation patterns,
-          accretion spot size. Preset values are rounded from memory of the
-          literature. Check them before you cite them.
+          accretion spot size. Preset values are rounded. Many come from memory
+          of the literature, so check them before you cite them.
         </p>
         <p>
           Not included: corona, prominences, winds beyond the surface, disks,
@@ -789,9 +793,9 @@
       // name: [type, mass, radius, teff, period days, feh]. Neutron star radius is in km.
       const PRESETS = {
         "Sun (G2 V)": ["normal", 1, 1, 5772, 25.4, 0],
-        "10 Lacertae (O9 V)": ["normal", 17, 8.3, 36000, 7, 0],
-        "Rigel (B8 Ia)": ["normal", 21, 79, 12100, 100, 0],
-        "Achernar (Be, fast rotator)": ["normal", 6.1, 9.16, 15000, 1.55, 0],
+        "10 Lacertae (O9 V)": ["normal", 21.6, 7.4, 34550, 7, 0],
+        "Rigel (B8 Ia)": ["normal", 21, 74.1, 12100, 100, 0],
+        "Achernar (Be, fast rotator)": ["normal", 6, 9.16, 15000, 1.55, 0],
         "Vega (A0 V)": ["normal", 2.15, 2.73, 9500, 0.71, -0.5],
         "Altair (A7 V, fast rotator)": ["normal", 1.86, 2.01, 7600, 0.324, 0],
         "Procyon A (F5 IV)": ["normal", 1.5, 2.05, 6530, 23, 0],
@@ -826,13 +830,13 @@
         "AD Leonis (M3 V, active)": ["normal", 0.42, 0.43, 3400, 2.24, 0],
         "Proxima Centauri (M5 V)": ["normal", 0.122, 0.154, 2990, 83, 0],
         "TRAPPIST-1 (M8 V)": ["normal", 0.09, 0.12, 2566, 3.3, 0],
-        "Kelu-1 (L2 brown dwarf)": ["ldwarf", 0.06, 0.1, 2000, 0.075, 0],
+        "Kelu-1 A (L2 brown dwarf)": ["ldwarf", 0.06, 0.1, 2020, 0.075, 0],
         "2MASS J0036+1821 (L3.5)": ["ldwarf", 0.07, 0.095, 1900, 0.128, 0],
-        "2MASS J1507-1627 (L5)": ["ldwarf", 0.065, 0.095, 1700, 0.104, 0],
+        "2MASS J1507-1627 (L5)": ["ldwarf", 0.065, 0.1, 1750, 0.104, 0],
         "Young low gravity L dwarf (L4)": ["ldwarf", 0.02, 0.14, 1650, 0.35, 0],
-        "Luhman 16A (L7.5)": ["ldwarf", 0.034, 0.1, 1350, 0.29, 0],
+        "Luhman 16A (L7.5)": ["ldwarf", 0.034, 0.102, 1305, 0.289, 0],
         "Arcturus (K1 III)": ["normal", 1.08, 25.4, 4290, 600, -0.5],
-        "Betelgeuse (M2 Iab)": ["normal", 17, 764, 3600, 13000, 0],
+        "Betelgeuse (M2 Iab)": ["normal", 14, 764, 3600, 13150, 0],
         "Mira (AGB)": ["agb", 1.2, 350, 3000, 2000, 0],
         "Carbon star (C-N type)": ["carbon", 2.5, 350, 2800, 2000, 0],
         "TW Hydrae (T Tauri)": ["ttauri", 0.8, 1.1, 4000, 3.6, 0],
@@ -923,6 +927,8 @@
         const scale = [
           2250, 2100, 1960, 1830, 1700, 1590, 1490, 1420, 1370, 1320,
         ];
+        // L7 to L9 share nearly the same temperature
+        if (T <= 1420) return "L7 to L9";
         return (
           "L" +
           scale.reduce(
@@ -1076,11 +1082,11 @@
         let T = s.T,
           R = Rm;
         if (type === "cepheid") {
-          // Fast rise and slow fall, as in observed light curves
-          const x = s.phase,
-            wave = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8;
-          T *= 0.93 + 0.14 * wave;
-          R *= 1 + 0.05 * Math.sin(2 * Math.PI * x);
+          // Phase 0 is peak light. The star cools slowly, then heats fast, and is largest near phase 0.38.
+          const x = s.phase % 1,
+            wave = x < 0.8 ? 1 - x / 0.8 : (x - 0.8) / 0.2;
+          T *= 0.91 + 0.18 * wave;
+          R *= 1 + 0.05 * Math.cos(2 * Math.PI * (x - 0.38));
         }
         const g = (G * M * MS) / R ** 2,
           logg = Math.log10(g * 100);
@@ -1095,6 +1101,11 @@
         let conv =
           type === "wd" ? 1 - sstep(12500, 15000, T) : 1 - sstep(6800, 8500, T);
         if (s.isNs || type === "wind" || type === "sd" || ld) conv = 0;
+        // Exponent 0.08 for convective envelopes (Lucy 1967) against about 0.25 for radiative ones
+        // A stars such as Altair stay radiative, so the change happens between 6,000 and 7,000 K
+        const dark = gd.map(
+          (v) => v ** (1 - 0.68 * (1 - sstep(6000, 7000, T))),
+        );
         const x = Math.max(T - 300 * logg, 100);
         const gran =
           (13.5 / (g * 100)) *
@@ -1135,7 +1146,12 @@
         const ro = P / tau;
         const cool =
           (type === "normal" || type === "ttauri") && T < 7000 && logg > 2;
-        const Tspot = Math.min(-3.58e-5 * T * T + 1.0188 * T + 239.3, T - 150);
+        const herbst = -3.58e-5 * T * T + 1.0188 * T + 239.3;
+        const coolShare = sstep(5000, 4000, T);
+        const Tspot = Math.min(
+          herbst + coolShare * Math.min(0.86 * T - herbst, 0),
+          T - 150,
+        );
         let cover = 0;
         if (cool) {
           cover = 0.25 * Math.min(1, (ro / 0.13) ** -1.82);
@@ -1277,7 +1293,7 @@
                 mature ? umbra : warm,
                 mature ? pen : warm,
                 axis,
-                mature ? between(0.34, 0.52) : 1,
+                mature ? between(0.37, 0.46) : 1,
                 between(0.14, 0.32),
               );
               left -= Math.PI * rad * rad;
@@ -1337,8 +1353,8 @@
           }
         }
         let flare = null;
-        // White light flares also occur on early L dwarfs
-        if ((cool || (ld && T >= 1900)) && s.flare > 0) {
+        // White light flares are seen down to L5 (Paudel et al. 2020)
+        if ((cool || (ld && T >= 1650)) && s.flare > 0) {
           // Flares start between the two poles of an active region. Stars with no spots get a random low latitude site.
           let site = unit(r() - 0.5, r() * 2 * Math.PI),
             join = [0, 1, 0];
@@ -1515,7 +1531,7 @@
               ? 0.006
               : 0;
         const tint = type === "carbon" ? [1, 0.72, 0.4] : [1, 1, 1];
-        const temps = [base * Math.min(...gd), base * Math.max(...gd)];
+        const temps = [base * Math.min(...dark), base * Math.max(...dark)];
         for (const p of spots) {
           if (p[4] === 0) temps.push(p[5]);
           if (p[4] === 1 || p[4] === 3 || p[4] === 4) temps.push(p[5]);
@@ -1536,7 +1552,7 @@
           g,
           logg,
           w,
-          gd,
+          gd: dark,
           gran,
           granCon,
           giant,
@@ -1554,7 +1570,7 @@
           granF: R / (gran * s.mag),
           tlo: Math.min(...temps) * (1 - swing),
           thi: Math.max(...temps) * (1 + swing),
-          peak: s.isNs ? Math.max(...temps) : base * Math.max(...gd),
+          peak: s.isNs ? Math.max(...temps) : base * Math.max(...dark),
           off: [r() * 40, r() * 40, r() * 40],
         };
       }
@@ -1673,12 +1689,14 @@ vec2 sampleAt(vec2 fc){
     v0-=a.xyz*dot(v0,a.xyz);
     float rho=length(v0),detail=smoothstep(10.,40.,r/px);
     vec3 dir=v0/max(rho,1e-4);
-    float dd=d*(1.+(kind==0?b.w:.22)*gn(p*(2.5/r)+off)+.045*detail*gn(dir*14.+off));
+    float rag=kind==0?b.w*mix(1.,.45,smoothstep(.03,.1,r)):.22;
+    float dd=d*(1.+rag*gn(p*(2.5/r)+off)+.02*detail*gn(dir*14.+off));
     dir+=.04*gn(p*(6./r)+off);
     if(kind==0){
       float pen=1.-smoothstep(r-soft,r+soft,dd);
       float um=1.-smoothstep(r*shape.w-soft,r*shape.w+soft,dd);
-      float fil=1.+detail*(.028*gn(dir*11.+vec3(rho*2.5)+off)+.014*gn(dir*23.+vec3(rho*5.)));
+      float thin=clamp(min(r/.035,r/px/40.),1.,3.);
+      float fil=1.+detail*(.017*gn(dir*14.*thin+vec3(rho*2.)+off)+.008*gn(dir*25.*thin+vec3(rho*4.)));
       float t=mix(T,b.z*fil,pen);
       if(um>0.){
         // Umbra: darkest core, patchy field, light bridges and bright dots. 0 is umbra, 1 is penumbra.
@@ -2094,7 +2112,7 @@ void main(){
         if (s.flare > 0 && !m.flare)
           rows.push([
             "Flare",
-            "none, flares apply to cool dwarfs, early L dwarfs, subgiants and T Tauri stars",
+            "none, flares apply to cool dwarfs, L0 to L5 dwarfs, subgiants and T Tauri stars",
           ]);
         if (s.isNs)
           rows.push([
