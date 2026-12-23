@@ -456,8 +456,8 @@
     <header>
       <h1>Star Map Generator</h1>
       <p>
-        Procedural equirectangular maps for stars and stellar remnants. No black
-        holes.
+        Procedural equirectangular maps for stars, L dwarfs and stellar
+        remnants. No black holes.
       </p>
     </header>
     <main>
@@ -488,6 +488,7 @@
               </option>
               <option value="agb">AGB or Mira (oxygen rich)</option>
               <option value="carbon">Carbon star</option>
+              <option value="ldwarf">L-type brown dwarf</option>
               <option value="ttauri">T Tauri (accreting young star)</option>
               <option value="ap">Ap or Bp (magnetic, chemical spots)</option>
               <option value="cepheid">Cepheid or RR Lyrae</option>
@@ -557,7 +558,7 @@
             />
           </div>
           <div class="row wide">
-            <label for="cover"
+            <label for="cover" id="coverLab"
               >Spot coverage percent (empty: from rotation)</label
             ><input id="cover" type="text" inputmode="decimal" />
           </div>
@@ -707,6 +708,15 @@
           layout on other stars is an estimate. Fast rotators gain polar spots.
         </p>
         <p>
+          L-type brown dwarfs: 1300 to 2300 K. Their spots are clouds of
+          silicate and iron, drawn as bands with waves (Apai et al. 2017),
+          patches and oval storms. Magnetic starspots are left out because their
+          cool gas is close to neutral (Mohanty et al. 2002). Colour follows
+          sodium and potassium absorption (Burrows et al. 2001). Cloud layout
+          and contrast are estimates. Brightness is scaled up, since a real L
+          dwarf is dim. For T and Y dwarfs, use your gas giant generator.
+        </p>
+        <p>
           Young fast Sun-like stars: far more spots than the Sun, plus a spot
           near the pole, as mapped on EK Draconis (2.6 day spin). Saturated
           coverage is 25 percent, from Pleiades spot fractions (Cao and
@@ -806,6 +816,11 @@
         "AD Leonis (M3 V, active)": ["normal", 0.42, 0.43, 3400, 2.24, 0],
         "Proxima Centauri (M5 V)": ["normal", 0.122, 0.154, 2990, 83, 0],
         "TRAPPIST-1 (M8 V)": ["normal", 0.09, 0.12, 2566, 3.3, 0],
+        "Kelu-1 (L2 brown dwarf)": ["ldwarf", 0.06, 0.1, 2000, 0.075, 0],
+        "2MASS J0036+1821 (L3.5)": ["ldwarf", 0.07, 0.095, 1900, 0.128, 0],
+        "2MASS J1507-1627 (L5)": ["ldwarf", 0.065, 0.095, 1700, 0.104, 0],
+        "Young low gravity L dwarf (L4)": ["ldwarf", 0.02, 0.14, 1650, 0.35, 0],
+        "Luhman 16A (L7.5)": ["ldwarf", 0.034, 0.1, 1350, 0.29, 0],
         "Arcturus (K1 III)": ["normal", 1.08, 25.4, 4290, 600, -0.5],
         "Betelgeuse (M2 Iab)": ["normal", 17, 764, 3600, 13000, 0],
         "Mira (AGB)": ["agb", 1.2, 350, 3000, 2000, 0],
@@ -873,6 +888,40 @@
         );
         return [lut[4 * i], lut[4 * i + 1], lut[4 * i + 2]];
       };
+
+      // L dwarf colour. Sodium and potassium remove yellow and green light, leaving red to magenta.
+      // The 1700 K point follows Burrows et al. 2001 for an L5. The others are estimates.
+      function dwarfColour(T) {
+        const rows = [
+          [1300, 0.9, 0.28, 0.5],
+          [1700, 1, 0.3, 0.42],
+          [2000, 1, 0.34, 0.3],
+          [2300, 1, 0.43, 0.25],
+        ];
+        const i = Math.max(
+          1,
+          rows.findIndex((row) => row[0] >= T),
+        );
+        const a = rows[i - 1],
+          b = rows[i],
+          x = clamp((T - a[0]) / (b[0] - a[0]), 0, 1);
+        return [1, 2, 3].map((k) => (a[k] + (b[k] - a[k]) * x) ** 2.2);
+      }
+
+      // Rough spectral subtype from temperature
+      function lType(T) {
+        const scale = [
+          2250, 2100, 1960, 1830, 1700, 1590, 1490, 1420, 1370, 1320,
+        ];
+        return (
+          "L" +
+          scale.reduce(
+            (best, t, i) =>
+              Math.abs(t - T) < Math.abs(scale[best] - T) ? i : best,
+            0,
+          )
+        );
+      }
 
       function rng(str) {
         let h = 2166136261;
@@ -960,19 +1009,35 @@
         const Rm = isNs ? R * 1000 : R * RS;
         if (T === null && L > 0)
           T = ((L * LS) / (4 * Math.PI * Rm * Rm * SB)) ** 0.25;
-        if (!(T >= 1800 && T <= 5e6))
+        if (type === "ldwarf") {
+          if (!(T >= 1300 && T <= 2300))
+            throw new Error(
+              "L dwarfs run from 1300 K to 2300 K. Try an L dwarf preset.",
+            );
+          if (M < 0.012 || M > 0.085)
+            throw new Error("L dwarfs here need 0.012 to 0.085 solar masses.");
+        } else if (!(T >= 1800 && T <= 5e6))
           throw new Error(
             "Temperature must sit between 1800 K and 5,000,000 K. Enter a temperature or luminosity.",
           );
+        if (isNs && R < 8)
+          throw new Error(
+            "Neutron star radius is in km, about 10 to 14. Try the pulsar preset.",
+          );
         if ((2 * G * M * MS) / C ** 2 >= Rm / 1.3)
           throw new Error("This object is too compact for a stable surface.");
+        if (feh < -6 || feh > 1)
+          throw new Error("Metallicity runs from -6 to 1.");
+        const cover = $("cover").disabled ? null : num("cover");
+        if (cover !== null && !(cover >= 0 && cover <= 50))
+          throw new Error("Spot coverage runs from 0 to 50 percent.");
         if (isNs && M > 2.4)
           throw new Error("Neutron stars stop near 2.3 solar masses.");
         if (type === "wd" && M > 1.4)
           throw new Error("White dwarfs stop near 1.4 solar masses.");
-        if (!isNs && type !== "wd" && M < 0.072)
+        if (!isNs && type !== "wd" && type !== "ldwarf" && M < 0.072)
           throw new Error(
-            "Below 0.072 solar masses this is a brown dwarf. Use your gas giant generator.",
+            "Below 0.072 solar masses this is a brown dwarf. Pick the L-type brown dwarf type, or use your gas giant generator for T and Y dwarfs.",
           );
         return {
           type,
@@ -985,11 +1050,11 @@
           feh,
           L: (4 * Math.PI * Rm * Rm * SB * T ** 4) / LS,
           cycle: +$("cycle").value,
-          cover: num("cover"),
-          flare: +$("flare").value,
+          cover,
+          flare: $("flare").disabled ? 0 : +$("flare").value,
           ftime: +$("ftime").value,
           phase: +$("phase").value,
-          mag: +$("mag").value,
+          mag: $("mag").disabled ? 1 : +$("mag").value,
         };
       }
 
@@ -1012,12 +1077,14 @@
         let w = (Math.sqrt(R ** 3 / (G * M * MS)) * 2 * Math.PI) / (P * 86400);
         const tooFast = w > 0.97;
         w = Math.min(w, 0.97);
-        const gd = s.isNs ? Array(33).fill(1) : gravDark(w);
+        const ld = type === "ldwarf";
+        // Cloud brightness hides gravity darkening on an L dwarf, so only its shape flattens
+        const gd = s.isNs || ld ? Array(33).fill(1) : gravDark(w);
 
         // Convection needs a partly ionised envelope. White dwarfs keep theirs to higher temperatures.
         let conv =
           type === "wd" ? 1 - sstep(12500, 15000, T) : 1 - sstep(6800, 8500, T);
-        if (s.isNs || type === "wind" || type === "sd") conv = 0;
+        if (s.isNs || type === "wind" || type === "sd" || ld) conv = 0;
         const x = Math.max(T - 300 * logg, 100);
         const gran =
           (13.5 / (g * 100)) *
@@ -1260,7 +1327,8 @@
           }
         }
         let flare = null;
-        if (cool && s.flare > 0) {
+        // White light flares also occur on early L dwarfs
+        if ((cool || (ld && T >= 1900)) && s.flare > 0) {
           // Flares start between the two poles of an active region. Stars with no spots get a random low latitude site.
           let site = unit(r() - 0.5, r() * 2 * Math.PI),
             join = [0, 1, 0];
@@ -1358,8 +1426,8 @@
           // Funnel flows land near the magnetic poles, which are tilted from the spin axis
           const lon = r() * 6.28,
             lat = 1.05 + 0.3 * r();
-          add(unit(lat, lon), 0.14, 1, 8500);
-          add(unit(-lat, lon + Math.PI), 0.11, 1, 8500);
+          add(unit(lat, lon), 0.14, 1, Math.max(8500, T + 2000));
+          add(unit(-lat, lon + Math.PI), 0.11, 1, Math.max(8500, T + 2000));
         }
         if (type === "ap") {
           const lon = r() * 6.28,
@@ -1407,6 +1475,26 @@
             );
         }
 
+        // L dwarf weather: cloud contrast, band count and oval storms
+        let camp = 0,
+          bands = 0;
+        if (ld) {
+          // Low gravity L dwarfs tend to vary more (Metchev et al. 2015)
+          camp =
+            0.027 * (0.7 + 0.5 * sstep(2200, 1700, T)) * (logg < 4.8 ? 1.4 : 1);
+          bands = clamp(6 * Math.sqrt(0.2 / P), 3, 14);
+          const count = 3 + Math.floor(r() * 6);
+          for (let i = 0; i < count; i++) {
+            const lat = Math.asin(1.8 * r() - 0.9);
+            // Most storms are thick dark cloud, a few are bright gaps
+            add(
+              unit(lat, r() * 2 * Math.PI),
+              0.03 + 0.13 * r() ** 2,
+              5,
+              (r() < 0.7 ? -1 : 1) * camp * (1 + r()),
+            );
+          }
+        }
         // Neutron star surface away from the hot spots is far colder
         const base = type === "ns" ? T * 0.3 : T;
         const puls = type === "wd" && T > 10500 && T < 12800 ? 0.025 : 0;
@@ -1423,11 +1511,15 @@
           if (p[4] === 1 || p[4] === 3 || p[4] === 4) temps.push(p[5]);
         }
         const swing = Math.max(
-          granCon * 1.5 + giant * 0.12 + puls + wind,
+          granCon * 1.5 + giant * 0.12 + puls + wind + camp * 2,
           0.02,
         );
         return {
           s,
+          ld,
+          camp,
+          bands,
+          ldCol: ld ? dwarfColour(T) : [0, 0, 0],
           flare,
           T,
           base,
@@ -1467,6 +1559,8 @@ precision highp sampler2D;
 uniform vec2 res; uniform float y0, base, granF, granCon, giant, wind, puls, tlo, thi, expo, norm, carbon;
 uniform float gd[33];
 uniform int mode, nspot, nstar;
+uniform float ld, camp, bands;
+uniform vec3 ldCol;
 uniform vec3 off, tint;
 uniform sampler2D lut, spot;
 out vec4 o;
@@ -1483,18 +1577,27 @@ float fbm(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*gn(p);p=p*2.07+7.3;a
 float cells(vec3 p){
   vec3 i=floor(p),f=fract(p);
   float a=8.,b=8.;
+  vec3 best=vec3(0.);
   for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     vec3 c=vec3(x,y,z),d=c+h33(i+c)-f;
     float l=dot(d,d);
-    if(l<a){b=a;a=l;}else if(l<b)b=l;
+    if(l<a){b=a;a=l;best=i+c;}else if(l<b)b=l;
   }
   float e=sqrt(b)-sqrt(a);
-  return smoothstep(0.,.35,e)-.68;
+  // Real granules differ in brightness and have soft, uneven lanes
+  return smoothstep(0.,.45,e)*(.72+.56*h33(best+19.).x)-.62;
 }
 vec3 bb(float T){
   float x=clamp(log(T/300.)/log(1e7/300.),0.,1.)*1023.;
   int i=int(x);
   return mix(texelFetch(lut,ivec2(i,0),0).rgb,texelFetch(lut,ivec2(min(i+1,1023),0),0).rgb,fract(x));
+}
+// Surface colour for a given temperature
+vec3 shade(float T){
+  vec3 star=bb(T)*tint*norm;
+  if(ld<.5)return star*expo;
+  // Visible light climbs steeply with temperature. Flares turn blue-white.
+  return mix(ldCol*.8*pow(T/base,5.),star,smoothstep(2600.,3600.,T))*expo;
 }
 // Temperature and facula strength at one point of the map
 vec2 sampleAt(vec2 fc){
@@ -1504,13 +1607,14 @@ vec2 sampleAt(vec2 fc){
   float col=(PI*.5-abs(lat))/(PI*.5)*32.;
   int k=min(int(col),31);
   float T=base*mix(gd[k],gd[k+1],col-float(k));
-  float fac=0.,covered=0.,spotT=T;
+  float fac=0.,covered=0.;
   // Cells near pixel size look like noise, so they fade to their mean
   if(granCon>0.){
     float vis=smoothstep(2.5,6.,1./(granF*px));
     if(vis>0.){
       vec3 q=p*granF+off;
-      q+=.25*vec3(gn(q*.7),gn(q*.7+5.),gn(q*.7+9.));
+      q+=.3*vec3(gn(q*.7),gn(q*.7+5.),gn(q*.7+9.));
+      q+=.11*vec3(gn(q*2.4),gn(q*2.4+5.),gn(q*2.4+9.));
       T*=1.+granCon*1.8*cells(q)*vis;
     }
   }
@@ -1519,15 +1623,28 @@ vec2 sampleAt(vec2 fc){
     q+=.55*vec3(fbm(q),fbm(q+11.),fbm(q+23.));
     T*=1.+giant*(.11*cells(q)+.09*fbm(q*2.3));
   }
+  if(ld>.5){
+    vec3 q=p*3.+off;
+    float y=p.y+.05*fbm(q*1.5);
+    float lon1=atan(-p.z,p.x);
+    // Zonal bands carry planet-wide waves (Apai et al. 2017)
+    float band=gn(vec3(y*bands,off.y,off.z))+.5*gn(vec3(y*bands*2.3,off.z,3.));
+    float wave=cos(2.*lon1+9.*gn(vec3(y*bands*.7,7.,off.x)));
+    vec3 warp=vec3(fbm(q*2.),fbm(q*2.+5.),fbm(q*2.+9.));
+    float patches=fbm(vec3(q.x,q.y*2.5,q.z)*2.2+1.4*warp);
+    float fine=fbm(vec3(q.x,q.y*3.,q.z)*6.+3.*warp);
+    T*=1.+camp*(band*(1.+.6*wave)+1.3*patches+.55*fine);
+  }
   if(wind>0.)T*=1.+wind*2.*fbm(p*7.+off+fbm(p*3.+off));
   // Dipole-like g-mode pattern (l=2, m=1)
   if(puls>0.)T*=1.+puls*3.*p.y*p.x;
+  float spotT=T;
   for(int i=0;i<nspot;i++){
     vec4 a=texelFetch(spot,ivec2(0,i),0),b=texelFetch(spot,ivec2(1,i),0);
     float d=length(p-a.xyz),r=a.w;
     int kind=int(b.x+.5);
     if(i==nstar)T=spotT;
-    if(d>r*(kind==0?3.5:1.5))continue;
+    if(d>r*(kind==0?3.5:kind==5?2.4:1.5))continue;
     float soft=max(px,r*.06);
     vec3 rel=p-a.xyz;
     vec4 shape=texelFetch(spot,ivec2(2,i),0);
@@ -1572,6 +1689,12 @@ vec2 sampleAt(vec2 fc){
       fac=max(fac,(1.-smoothstep(r*1.4,r*3.3,dd))*smoothstep(0.,.4,gn(p*(5./r)+2.)+.1));
     }else if(kind==1){
       T=mix(T,b.y,1.-smoothstep(r*.55,r*1.25,dd));
+    }else if(kind==5){
+      // Oval storm, stretched east to west, with swirled edges
+      vec3 east=normalize(cross(vec3(0.,1.,0.),a.xyz)),north=cross(a.xyz,east),v=p-a.xyz;
+      vec2 e=vec2(dot(v,east)/1.7,dot(v,north))/r;
+      float rim=length(e)+.45*fbm(p*(2.5/r)+off);
+      T*=1.+b.y*(1.-smoothstep(.55,1.15,rim))*(1.+.5*gn(vec3(rim*4.,off.x,off.y)));
     }else if(kind==2){
       T*=1.+b.y*(1.-smoothstep(r*.3,r*1.3,d*(1.+.5*gn(p*3.+off))));
     }else if(kind==4){
@@ -1606,7 +1729,7 @@ void main(){
     mean+=s*.25;
     if(mode<2){
       float T=mode==1?max(base+(s.x-base)*3.,800.):s.x;
-      vec3 c=bb(T)*tint*norm*expo;
+      vec3 c=shade(T);
       // Keeps hue when a channel would clip
       sum+=.25*c/max(1.,max(c.r,max(c.g,c.b)));
     }
@@ -1627,7 +1750,9 @@ void main(){
 precision highp float;
 uniform highp sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
 uniform vec3 tint;
-uniform float zoom;
+uniform float zoom, ld, teff, base, tlo, thi;
+uniform int mode;
+uniform vec3 ldCol;
 uniform int npt;
 uniform vec4 pts[104];
 out vec4 o;
@@ -1656,6 +1781,8 @@ vec3 surface(vec2 s){
   float lat=asin(clamp(n.y,-1.,1.)),lon=atan(-n.z,n.x);
   vec3 tx=textureLod(t,vec2(lon/(2.*PI)+.5,lat/PI+.5),0.).rgb;
   float T=300.*exp((tx.r*65280.+tx.g*255.)/65535.*log(1e7/300.));
+  if(mode==2)return vec3(clamp((T-tlo)/(thi-tlo),0.,1.));
+  if(mode==1)T=max(base+(T-base)*3.,800.);
   // Gravitational redshift
   T*=sqrt(1.-u);
   vec3 wl=vec3(610e-9,550e-9,465e-9),c;
@@ -1663,6 +1790,7 @@ vec3 surface(vec2 s){
   for(int i=0;i<3;i++)c[i]=planck(top,wl[i])/planck(5772.,wl[i]);
   c*=1.+tx.b*.25*(1.-mu)*limb;
   c*=tint*norm*expo;
+  if(ld>.5)c=mix(ldCol*.8*pow(top/teff,5.)*expo,c,smoothstep(2600.,3600.,T));
   c/=max(1.,max(c.r,max(c.g,c.b)));
   c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
   return c;
@@ -1802,6 +1930,9 @@ void main(){
           gl.uniform1f(loc(k), m[k]);
         gl.uniform1f(loc("expo"), +$("expo").value);
         gl.uniform1f(loc("norm"), m.norm);
+        gl.uniform1f(loc("ld"), m.ld ? 1 : 0);
+        for (const k of ["camp", "bands"]) gl.uniform1f(loc(k), m[k]);
+        gl.uniform3fv(loc("ldCol"), m.ldCol);
         for (let y = 0; y < H; y += th) {
           if (id !== job) return false;
           const rows = Math.min(th, H - y);
@@ -1867,6 +1998,15 @@ void main(){
         gl.uniform1f(loc("norm"), 1 / Math.max(...c));
         gl.uniform1f(loc("expo"), +$("expo").value);
         gl.uniform3fv(loc("tint"), cur.tint);
+        gl.uniform1f(loc("ld"), cur.ld ? 1 : 0);
+        // Limb darkening off uses the disk average, which equals Teff
+        gl.uniform1f(
+          loc("teff"),
+          cur.T * ($("limb").checked ? 1.25 ** 0.25 : 1),
+        );
+        gl.uniform3fv(loc("ldCol"), cur.ldCol);
+        gl.uniform1i(loc("mode"), cur.mode);
+        for (const k of ["base", "tlo", "thi"]) gl.uniform1f(loc(k), cur[k]);
         // Columns of the rotation matrix turn star coordinates into view coordinates
         const cols = [
           [cy, 0, -sy],
@@ -1877,7 +2017,12 @@ void main(){
         const pts = new Float32Array(104 * 4);
         loops.forEach((v, i) =>
           pts.set(
-            [...cols.map((c) => c[0] * v[0] + c[1] * v[1] + c[2] * v[2]), v[3]],
+            [
+              ...cols.map(
+                (c) => c[0] * v[0] + c[1] * v[1] * cur.q + c[2] * v[2],
+              ),
+              v[3],
+            ],
             i * 4,
           ),
         );
@@ -1897,7 +2042,10 @@ void main(){
         const rows = [
           ["Temperature", f(m.T) + " K"],
           ...(m.age ? [["Age", `${f(m.age)} Gyr`]] : []),
-          ["Luminosity", f(s.L) + " solar"],
+          [
+            "Luminosity",
+            f((4 * Math.PI * m.R * m.R * SB * m.T ** 4) / LS) + " solar",
+          ],
           ["log g (cgs)", f(m.logg)],
           ["Break-up fraction", f(m.w)],
           ["Equator to polar radius", f(1 / m.q)],
@@ -1911,6 +2059,7 @@ void main(){
             ["Granule size", f(m.gran / 1000) + " km"],
             ["Granules on surface", f(4 * Math.PI * (m.R / m.gran) ** 2)],
           );
+        if (m.ld) rows.unshift(["Spectral type", "about " + lType(m.T)]);
         if (m.cool)
           rows.push(
             ["Rossby number", f(m.ro)],
@@ -1929,7 +2078,7 @@ void main(){
         if (s.flare > 0 && !m.flare)
           rows.push([
             "Flare",
-            "none, flares apply to cool dwarfs, subgiants and T Tauri stars",
+            "none, flares apply to cool dwarfs, early L dwarfs, subgiants and T Tauri stars",
           ]);
         if (s.isNs)
           rows.push([
@@ -1947,14 +2096,23 @@ void main(){
       }
 
       async function generate() {
-        job++;
-        const id = job;
+        let s, age;
         try {
-          const s = readInputs();
+          s = readInputs();
+          age = readAge();
+        } catch (e) {
+          // A typo must not cancel the render in progress
+          $("status").textContent = e.message;
+          return;
+        }
+        const id = ++job;
+        try {
           const seed =
             $("seed").value.trim() || String(Math.floor(Math.random() * 1e9));
-          const age = readAge();
           const m = model(s, seed);
+          // Saved now so later form edits do not rename or recolour this map
+          m.name = $("preset").value || "custom";
+          m.mode = +$("mode").value;
           m.seed = seed;
           m.age = age;
           const hot = colAt(m.peak);
@@ -2006,6 +2164,14 @@ void main(){
             notes.push(
               "Granules are too small to resolve here. Raise magnification to see them.",
             );
+          const placed = m.spots.reduce(
+            (sum, p) => (p[4] === 0 ? sum + (p[3] * p[3]) / 4 : sum),
+            0,
+          );
+          if (m.cool && placed < 0.9 * m.cover)
+            notes.push(
+              `Only ${(100 * placed).toFixed(1)}% spot coverage fits without stacking spots.`,
+            );
           $("status").textContent = notes.join("\n");
           $("dl").disabled = false;
           $("busy").hidden = true;
@@ -2055,6 +2221,7 @@ void main(){
           R = +$("rad").value,
           L = +$("lum").value;
         const T = +$("teff").value || 5772 * (L / R ** 2) ** 0.25;
+        if (!(M > 0 && R > 0 && T > 0)) return note("");
         const bv = colourIndex(T),
           logg = 4.438 + Math.log10(M / R ** 2);
         if ($("type").value !== "normal" || !(logg > 4.1))
@@ -2074,6 +2241,7 @@ void main(){
             "Age is recorded only. Stars under 100 Myr spin at widely different rates.",
           );
         const days = 0.407 * (bv - 0.495) ** 0.325 * (age * 1000) ** 0.566;
+        if (+$("prot").value !== +days.toPrecision(3)) $("preset").value = "";
         $("prot").value = +days.toPrecision(3);
         note(
           `Rotation period set to ${+days.toPrecision(3)} days.${age > 4.6 ? " Uncertain for stars older than the Sun." : ""}`,
@@ -2119,6 +2287,21 @@ void main(){
         $("teffLab").textContent = ns
           ? "Surface or hot spot temperature (K)"
           : "Effective temperature (K)";
+        const type = $("type").value;
+        const use = {
+          cycle: ["normal"],
+          cover: ["normal", "ttauri", "wd"],
+          flare: ["normal", "ttauri", "ldwarf"],
+          ftime: ["normal", "ttauri", "ldwarf"],
+          phase: ["cepheid"],
+          mag: ["normal", "agb", "carbon", "ttauri", "ap", "cepheid", "wd"],
+        };
+        for (const [id, types] of Object.entries(use))
+          $(id).disabled = !types.includes(type);
+        $("coverLab").textContent =
+          type === "wd"
+            ? "Metal patch coverage percent (empty: none)"
+            : "Spot coverage percent (empty: from rotation)";
       }
 
       // Reads the first Star block of a Space Engine catalog
@@ -2150,7 +2333,9 @@ void main(){
               ? "wind"
               : /^C/i.test(kind)
                 ? "carbon"
-                : "normal";
+                : /^L/i.test(kind)
+                  ? "ldwarf"
+                  : "normal";
         const mass =
           get("MassSol") ?? (get("Mass") ? get("Mass") / 332946 : null);
         const km =
@@ -2166,6 +2351,9 @@ void main(){
         $("lum").value = get("Luminosity") ?? get("LumBol") ?? "";
         $("prot").value = hours ? Math.abs(hours) / 24 : "";
         $("feh").value = get("FeH") ?? 0;
+        $("flare").value = 0;
+        $("ftime").value = 0.1;
+        $("cover").value = "";
         // Space Engine stores age in Gyr
         $("age").value = get("Age") ?? "";
         $("ageUnit").value = "1";
@@ -2191,7 +2379,7 @@ void main(){
         });
       }
       for (const id of ["age", "ageUnit", "mass", "rad", "teff", "lum", "type"])
-        $(id).addEventListener("change", applyAge);
+        $(id).addEventListener("input", applyAge);
       for (const el of document.querySelectorAll("input[type=range]")) {
         el.addEventListener("input", () => showTip(el));
         el.addEventListener("pointerdown", () =>
@@ -2219,7 +2407,7 @@ void main(){
         map.toBlob((blob) => {
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
-          a.download = `star-${($("preset").value || "custom").replace(/[^\w+-]+/g, "_")}-${cur.seed}-${map.width}x${map.height}.png`;
+          a.download = `star-${cur.name.replace(/[^\w+-]+/g, "_")}-${cur.seed}-${map.width}x${map.height}.png`;
           a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 5000);
         });
@@ -2239,9 +2427,10 @@ void main(){
         drag = [e.clientX, e.clientY];
         $("ball").setPointerCapture(e.pointerId);
       });
-      $("ball").addEventListener("pointerup", () => {
-        drag = null;
-      });
+      for (const type of ["pointerup", "pointercancel"])
+        $("ball").addEventListener(type, () => {
+          drag = null;
+        });
       $("ball").addEventListener("pointermove", (e) => {
         if (!drag) return;
         yaw -= (e.clientX - drag[0]) * 0.006;
