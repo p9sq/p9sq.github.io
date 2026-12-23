@@ -8,235 +8,649 @@
       * {
         box-sizing: border-box;
       }
+      body.loading {
+        overflow: hidden;
+      }
       body {
         margin: 0;
         background: #090b10;
         color: #e2e6ef;
         font:
           14px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
           sans-serif;
       }
       header {
-        padding: 16px;
+        padding: 18px 24px;
         border-bottom: 1px solid #1c2232;
+        background: #0d1018;
       }
       h1 {
         font-size: 21px;
         margin: 0;
+        letter-spacing: 0.2px;
       }
       h2 {
-        font-size: 14px;
+        font-size: 13px;
+        margin: 0 0 10px;
         color: #8fb0ff;
-        margin: 0 0 8px;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+      }
+      header p {
+        margin: 4px 0 0;
+        color: #8a93a8;
       }
       main {
         display: grid;
-        grid-template-columns: 340px minmax(0, 1fr);
-        gap: 16px;
-        padding: 16px;
+        grid-template-columns: 380px minmax(0, 1fr) 340px;
+        gap: 18px;
+        padding: 18px 24px;
         align-items: start;
+        max-width: 2000px;
+        margin: 0 auto;
       }
-      form {
-        grid-row: span 3;
+      @media (max-width: 1250px) {
+        main {
+          grid-template-columns: 380px minmax(0, 1fr);
+        }
+        #side,
+        #info {
+          grid-column: 1/-1;
+        }
+        form {
+          grid-row: auto;
+        }
       }
-      label {
-        display: block;
+      @media (max-width: 820px) {
+        main {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 12px;
+        }
+      }
+      fieldset {
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        margin: 0 0 14px;
+        padding: 8px 14px 12px;
+        background: #0f131d;
+      }
+      legend {
+        padding: 0 8px;
+        color: #8fb0ff;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1.5fr;
+        gap: 4px 8px;
+        align-items: center;
+        margin: 8px 0;
+      }
+      .row label {
+        grid-column: 1/-1;
         font-size: 12px;
         color: #a3acc0;
-        margin-top: 8px;
+      }
+      .row input[type="text"] {
+        grid-column: 1;
+      }
+      .row select {
+        grid-column: 2;
+      }
+      .row[hidden] {
+        display: none;
+      }
+      .row.wide select,
+      .row.wide input[type="text"] {
+        grid-column: 1/-1;
+      }
+      #imp {
+        grid-column: 1/-1;
+        white-space: nowrap;
+      }
+      .msg {
+        grid-column: 1/-1;
+        font-size: 12px;
+        color: #ff8f8f;
+      }
+      .msg.warn {
+        color: #ffc86b;
+      }
+      .msg:empty {
+        display: none;
       }
       input,
       select,
       button {
-        width: 100%;
         background: #0a0d14;
         color: #e2e6ef;
         border: 1px solid #28304a;
         border-radius: 6px;
-        padding: 7px;
+        padding: 7px 9px;
         font: inherit;
+        min-width: 0;
       }
-      input[type="checkbox"] {
-        width: auto;
+      input:focus,
+      select:focus,
+      button:focus-visible {
+        outline: 2px solid #5b83ff;
+        outline-offset: 1px;
+        border-color: #5b83ff;
+      }
+      input.bad {
+        border-color: #d9534f;
+      }
+      input.warn {
+        border-color: #e0a030;
+      }
+      input:disabled {
+        opacity: 0.5;
+      }
+      input::placeholder {
+        color: #6f9a7c;
+        font-style: italic;
       }
       button {
         cursor: pointer;
         background: #1b2745;
-        margin-top: 8px;
+        border-color: #34457a;
+        transition: background 0.15s;
       }
-      button.go {
-        background: #3b64e8;
-        font-weight: 600;
+      button:hover:not(:disabled) {
+        background: #25355e;
       }
       button:disabled {
-        opacity: 0.5;
+        opacity: 0.45;
+        cursor: progress;
       }
-      canvas {
-        display: block;
+      button.main {
+        background: #3b64e8;
+        border-color: #5b83ff;
+        font-weight: 600;
+      }
+      button.main:hover:not(:disabled) {
+        background: #4d73f2;
+      }
+      .btns {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .btns button {
+        flex: 1;
+        padding: 9px;
+      }
+      #view {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        min-width: 0;
+      }
+      #view canvas {
         max-width: 100%;
+      }
+      #frame {
+        position: relative;
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        overflow: hidden;
         background: #000;
-        border-radius: 8px;
       }
       #map {
         width: 100%;
         height: auto;
+        display: block;
       }
-      #ball {
-        width: 520px;
-        margin: 12px auto 0;
-        aspect-ratio: 1;
-        cursor: grab;
-        touch-action: none;
+      #busy {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: rgba(9, 11, 16, 0.88);
+        border: 1px solid #2a3350;
+      }
+      #busy[hidden] {
+        display: none;
+      }
+      #busy progress {
+        flex: 1;
+      }
+      #busytxt {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .ring {
+        width: 18px;
+        height: 18px;
+        border: 3px solid #28304a;
+        border-top-color: #5b83ff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+        flex: none;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      progress {
+        height: 8px;
+        border: 0;
+        border-radius: 4px;
+        overflow: hidden;
+        background: #1a2036;
+        accent-color: #5b83ff;
+      }
+      progress::-webkit-progress-bar {
+        background: #1a2036;
+      }
+      progress::-webkit-progress-value {
+        background: #5b83ff;
+        transition: width 0.15s;
+      }
+      progress::-moz-progress-bar {
+        background: #5b83ff;
       }
       #status {
         white-space: pre-line;
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        background: #0f131d;
+      }
+      #stale {
+        margin: 0;
+        padding: 9px 12px;
+        border: 1px solid #c9922b;
+        border-left-width: 5px;
+        border-radius: 10px;
+        background: #2a1f0a;
+        color: #ffd27a;
+        font-weight: 600;
+      }
+      #stale[hidden] {
+        display: none;
+      }
+      #spheres {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+      #spheres figure {
+        margin: 0;
+        display: grid;
+        gap: 6px;
+        justify-items: center;
+      }
+      #spheres figcaption {
+        font-size: 12px;
+        color: #97a0b5;
+        text-align: center;
+      }
+      #ball {
+        width: 100%;
+        max-width: 560px;
+        aspect-ratio: 1;
+        justify-self: center;
+        cursor: grab;
+        touch-action: none;
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        background: #000;
+      }
+      form {
+        grid-row: 1/3;
+      }
+      #side section {
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+        background: #0f131d;
       }
       dl {
         display: grid;
         grid-template-columns: auto 1fr;
-        gap: 2px 16px;
+        gap: 4px 12px;
         margin: 0;
+        font-size: 13px;
       }
       dt {
         color: #97a0b5;
       }
       dd {
         margin: 0;
-      }
-      section {
-        min-width: 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
       }
       #info {
-        font-size: 13px;
-        color: #b8c0d2;
+        grid-column: 2/-1;
+        font-size: 12.5px;
+        border: 1px solid #1f2637;
+        border-radius: 10px;
+        padding: 12px 14px;
+        background: #0f131d;
       }
-      @media (max-width: 800px) {
-        main {
-          grid-template-columns: minmax(0, 1fr);
-        }
+      /* After the base rules, so the narrow layouts win */
+      @media (max-width: 1250px) {
         form {
           grid-row: auto;
         }
+        #side,
+        #info {
+          grid-column: 1/-1;
+        }
+      }
+      #info code {
+        display: block;
+        background: #0a0d14;
+        padding: 5px 8px;
+        margin: 4px 0;
+        border-radius: 5px;
+        overflow-x: auto;
+        white-space: pre;
+        font-size: 12px;
+      }
+      #info p {
+        margin: 5px 0;
+      }
+      #info li {
+        margin: 2px 0;
+      }
+      #loader {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        background: #090b10;
+      }
+      #loader[hidden] {
+        display: none;
+      }
+      #loader .box {
+        width: min(420px, 88vw);
+        padding: 28px;
+        border: 1px solid #1f2637;
+        border-radius: 14px;
+        background: #0f131d;
+        text-align: center;
+      }
+      #loader .ring {
+        width: 42px;
+        height: 42px;
+        border-width: 4px;
+        margin: 0 auto 16px;
+      }
+      #loader h2 {
+        font-size: 17px;
+        text-transform: none;
+        letter-spacing: 0;
+        color: #e2e6ef;
+        margin: 0 0 6px;
+      }
+      #loader p {
+        margin: 4px 0;
+        color: #97a0b5;
+        font-size: 13px;
+      }
+      #loader progress {
+        width: 100%;
+        margin: 14px 0 6px;
+      }
+      .row.wide input[type="range"] {
+        grid-column: 1/-1;
+        padding: 0;
+        accent-color: #5b83ff;
+      }
+      .row button {
+        grid-column: 2;
+      }
+      .check {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: #a3acc0;
+        font-size: 12px;
+      }
+      #info h2 {
+        margin-bottom: 6px;
       }
     </style>
   </head>
-  <body>
+  <body class="loading">
+    <div id="loader">
+      <div class="box">
+        <div class="ring"></div>
+        <h2>Loading the generator</h2>
+        <p id="lstep">Starting...</p>
+        <progress id="lprog" max="1" value="0"></progress>
+        <p>
+          The first load compiles the map shader on your graphics card. This
+          takes the longest and runs once per visit.
+        </p>
+      </div>
+    </div>
     <header>
       <h1>Star Map Generator</h1>
-      <div>
-        Equirectangular surface maps for stars and stellar remnants. No black
+      <p>
+        Procedural equirectangular maps for stars and stellar remnants. No black
         holes.
-      </div>
+      </p>
     </header>
     <main>
       <form id="form" autocomplete="off" novalidate>
-        <label for="preset">Preset</label
-        ><select id="preset"></select>
-        <label for="type">Type</label>
-        <select id="type">
-          <option value="normal">
-            Main sequence, subgiant, giant or supergiant
-          </option>
-          <option value="agb">AGB or Mira (oxygen rich)</option>
-          <option value="carbon">Carbon star</option>
-          <option value="ttauri">T Tauri (accreting young star)</option>
-          <option value="ap">Ap or Bp (magnetic, chemical spots)</option>
-          <option value="cepheid">Cepheid or RR Lyrae</option>
-          <option value="wind">Wolf-Rayet or LBV (wind surface)</option>
-          <option value="sd">Hot subdwarf</option>
-          <option value="wd">White dwarf</option>
-          <option value="ns">Pulsar (neutron star)</option>
-          <option value="magnetar">Magnetar</option>
-        </select>
-        <label for="mass">Mass (solar masses)</label
-        ><input id="mass" inputmode="decimal" />
-        <label for="rad" id="radLab">Equatorial radius (solar radii)</label
-        ><input id="rad" inputmode="decimal" />
-        <label for="teff" id="teffLab">Effective temperature (K)</label
-        ><input
-          id="teff"
-          inputmode="decimal"
-          placeholder="Empty: use luminosity"
-        />
-        <label for="lum"
-          >Luminosity (solar, used when temperature is empty)</label
-        ><input id="lum" inputmode="decimal" />
-        <label for="prot">Rotation period (days)</label
-        ><input id="prot" inputmode="decimal" />
-        <label for="feh">Metallicity [Fe/H]</label
-        ><input id="feh" inputmode="decimal" value="0" />
-        <label for="cycle">Activity cycle (0 start, 0.4 maximum, 1 end)</label
-        ><input
-          id="cycle"
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
-          value="0.4"
-        />
-        <label for="cover">Spot coverage percent (empty: from rotation)</label
-        ><input id="cover" inputmode="decimal" />
-        <label for="flare">Flare size (0 is no flare, cool stars only)</label
-        ><input id="flare" type="range" min="0" max="1" step="0.05" value="0" />
-        <label for="ftime">Flare time (0 start, 0.1 peak, 1 decay)</label
-        ><input
-          id="ftime"
-          type="range"
-          min="0"
-          max="1"
-          step="0.02"
-          value="0.1"
-        />
-        <label for="phase">Pulsation phase (0 to 1)</label
-        ><input id="phase" type="range" min="0" max="1" step="0.01" value="0" />
-        <label for="mag">Granule magnification (1 is true size)</label
-        ><input id="mag" type="range" min="1" max="30" step="1" value="1" />
-        <label for="mode">Map colours</label>
-        <select id="mode">
-          <option value="0">True colour (Sun is white)</option>
-          <option value="1">
-            Enhanced contrast (3x temperature differences)
-          </option>
-          <option value="2">Temperature data (grey)</option>
-        </select>
-        <label for="expo">Exposure</label
-        ><input
-          id="expo"
-          type="range"
-          min="0.3"
-          max="1.3"
-          step="0.05"
-          value="0.95"
-        />
-        <label for="res">Resolution</label>
-        <select id="res">
-          <option>2048</option>
-          <option>4096</option>
-          <option>8192</option>
-        </select>
-        <label for="seed">Seed (empty is random)</label><input id="seed" />
-        <button id="gen" class="go" type="submit">Generate</button>
-        <button id="dl" type="button">Download PNG</button>
-        <button id="imp" type="button">Import Space Engine .sc</button>
-        <input id="impf" type="file" accept=".sc,.txt" hidden />
+        <fieldset>
+          <legend>Preset</legend>
+          <div class="row wide">
+            <select id="preset" aria-label="Preset"></select>
+          </div>
+          <div class="row wide">
+            <button id="imp" type="button">Import from Space Engine</button
+            ><input
+              id="impf"
+              type="file"
+              aria-label="Space Engine file"
+              accept=".sc,.txt"
+              hidden
+            />
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Star</legend>
+          <div class="row wide">
+            <label for="type">Type</label
+            ><select id="type">
+              <option value="normal">
+                Main sequence, subgiant, giant or supergiant
+              </option>
+              <option value="agb">AGB or Mira (oxygen rich)</option>
+              <option value="carbon">Carbon star</option>
+              <option value="ttauri">T Tauri (accreting young star)</option>
+              <option value="ap">Ap or Bp (magnetic, chemical spots)</option>
+              <option value="cepheid">Cepheid or RR Lyrae</option>
+              <option value="wind">Wolf-Rayet or LBV (wind surface)</option>
+              <option value="sd">Hot subdwarf</option>
+              <option value="wd">White dwarf</option>
+              <option value="ns">Pulsar (neutron star)</option>
+              <option value="magnetar">Magnetar</option>
+            </select>
+          </div>
+          <div class="row wide">
+            <label for="mass">Mass (solar masses)</label
+            ><input id="mass" type="text" inputmode="decimal" />
+          </div>
+          <div class="row wide">
+            <label for="rad" id="radLab">Equatorial radius (solar radii)</label
+            ><input id="rad" type="text" inputmode="decimal" />
+          </div>
+          <div class="row wide">
+            <label for="teff" id="teffLab">Effective temperature (K)</label
+            ><input
+              id="teff"
+              type="text"
+              inputmode="decimal"
+              placeholder="Empty: use luminosity"
+            />
+          </div>
+          <div class="row wide">
+            <label for="lum"
+              >Luminosity (solar, used when temperature is empty)</label
+            ><input id="lum" type="text" inputmode="decimal" />
+          </div>
+          <div class="row wide">
+            <label for="prot">Rotation period (days)</label
+            ><input id="prot" type="text" inputmode="decimal" />
+          </div>
+          <div class="row wide">
+            <label for="feh">Metallicity [Fe/H]</label
+            ><input id="feh" type="text" inputmode="decimal" value="0" />
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Activity</legend>
+          <div class="row wide">
+            <label for="cycle"
+              >Activity cycle (0 start, 0.4 maximum, 1 end)</label
+            ><input
+              id="cycle"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0.4"
+            />
+          </div>
+          <div class="row wide">
+            <label for="cover"
+              >Spot coverage percent (empty: from rotation)</label
+            ><input id="cover" type="text" inputmode="decimal" />
+          </div>
+          <div class="row wide">
+            <label for="flare"
+              >Flare size (0 is no flare, cool stars only)</label
+            ><input
+              id="flare"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value="0"
+            />
+          </div>
+          <div class="row wide">
+            <label for="ftime">Flare time (0 start, 0.1 peak, 1 decay)</label
+            ><input
+              id="ftime"
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value="0.1"
+            />
+          </div>
+          <div class="row wide">
+            <label for="phase">Pulsation phase (0 to 1)</label
+            ><input
+              id="phase"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0"
+            />
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Output</legend>
+          <div class="row wide">
+            <label for="mag">Granule magnification (1 is true size)</label
+            ><input id="mag" type="range" min="1" max="30" step="1" value="1" />
+          </div>
+          <div class="row wide">
+            <label for="mode">Map colours</label
+            ><select id="mode">
+              <option value="0">True colour (Sun is white)</option>
+              <option value="1">
+                Enhanced contrast (3x temperature differences)
+              </option>
+              <option value="2">Temperature data (grey)</option>
+            </select>
+          </div>
+          <div class="row wide">
+            <label for="expo">Exposure</label
+            ><input
+              id="expo"
+              type="range"
+              min="0.3"
+              max="1.3"
+              step="0.05"
+              value="0.95"
+            />
+          </div>
+          <div class="row wide">
+            <label for="res">Resolution</label
+            ><select id="res">
+              <option value="2048">2048 x 1024</option>
+              <option value="4096">4096 x 2048</option>
+              <option value="8192">8192 x 4096</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="seed">Seed</label
+            ><input
+              id="seed"
+              type="text"
+              placeholder="Empty is random"
+            /><button id="rnd" type="button">Randomise</button>
+          </div>
+          <div class="btns">
+            <button id="gen" class="main" type="submit">Generate</button
+            ><button id="dl" type="button">Download PNG</button>
+          </div>
+        </fieldset>
       </form>
-      <section>
-        <canvas id="map" width="2048" height="1024"></canvas>
+      <section id="view">
+        <div id="frame">
+          <canvas id="map" width="2048" height="1024"></canvas>
+          <div id="busy" hidden>
+            <div class="ring"></div>
+            <span id="busytxt"></span
+            ><progress id="busyprog" max="1" value="0"></progress>
+          </div>
+        </div>
         <p id="status">Loading.</p>
-        <canvas id="ball" width="720" height="720"></canvas>
-        <label
-          ><input id="loops" type="checkbox" checked /> Flare loops in preview
-          (hydrogen-alpha look)</label
-        >
-        <label
-          ><input id="limb" type="checkbox" checked /> Limb darkening in
-          preview. Drag to rotate.</label
-        >
+        <p id="stale" hidden>Press Generate to apply changes.</p>
+        <div id="spheres">
+          <figure>
+            <canvas id="ball" width="720" height="720"></canvas>
+            <figcaption>3D preview. Drag to rotate.</figcaption>
+            <label class="check"
+              ><input id="loops" type="checkbox" checked /> Flare loops
+              (hydrogen-alpha look)</label
+            >
+            <label class="check"
+              ><input id="limb" type="checkbox" checked /> Limb darkening</label
+            >
+          </figure>
+        </div>
       </section>
-      <section>
-        <h2>Derived values</h2>
-        <dl id="vals"></dl>
-      </section>
+      <aside id="side">
+        <section>
+          <h2>Derived values</h2>
+          <dl id="vals"></dl>
+        </section>
+      </aside>
       <section id="info">
         <h2>What the model does</h2>
         <p>
@@ -247,7 +661,8 @@
         <p>
           Granules: size in km is 13.5 / g x (Teff - 300 log g)^1.75 x 10^(0.05
           [Fe/H]), g in cm/s2 (Tremblay et al. 2013, about 30 percent scatter).
-          Cells smaller than two pixels average out. Contrast is an estimate.
+          Cells fade out as they approach pixel size. Each pixel averages four
+          samples. Contrast is an estimate.
         </p>
         <p>
           Red supergiants and AGB stars add a few giant cells, about half the
@@ -258,7 +673,9 @@
           (Herbst et al. 2021). Coverage follows the Rossby number with the
           convective turnover time of Wright et al. 2018. The coverage curve is
           tuned to the Sun and saturated stars. Spot latitudes drift toward the
-          equator through the cycle. Fast rotators gain polar spots.
+          equator through the cycle. Umbrae hold a dark core, light bridges and
+          bright dots, as seen on the Sun. Their layout on other stars is an
+          estimate. Fast rotators gain polar spots.
         </p>
         <p>
           Young fast Sun-like stars: far more spots than the Sun, plus a spot
@@ -900,8 +1317,8 @@ vec3 bb(float T){
   int i=int(x);
   return mix(texelFetch(lut,ivec2(i,0),0).rgb,texelFetch(lut,ivec2(min(i+1,1023),0),0).rgb,fract(x));
 }
-void main(){
-  vec2 fc=gl_FragCoord.xy+vec2(0.,y0);
+// Temperature and facula strength at one point of the map
+vec2 sampleAt(vec2 fc){
   float lon=(fc.x/res.x-.5)*2.*PI, lat=(fc.y/res.y-.5)*PI;
   vec3 p=vec3(cos(lat)*cos(lon),sin(lat),-cos(lat)*sin(lon));
   float px=2.*PI/res.x;
@@ -909,14 +1326,14 @@ void main(){
   int k=min(int(col),31);
   float T=base*mix(gd[k],gd[k+1],col-float(k));
   float fac=0.;
-  // Cells under two pixels wide average toward the mean, as in a real image
+  // Cells near pixel size look like noise, so they fade to their mean
   if(granCon>0.){
-    float vis=clamp(1./(granF*px*2.),0.,1.);
-    if(vis>.12){
+    float vis=smoothstep(2.5,6.,1./(granF*px));
+    if(vis>0.){
       vec3 q=p*granF+off;
       q+=.25*vec3(gn(q*.7),gn(q*.7+5.),gn(q*.7+9.));
       T*=1.+granCon*1.8*cells(q)*vis;
-    }else T*=1.+granCon*.6*gn(p/(px*3.)+off)*vis;
+    }
   }
   if(giant>0.){
     vec3 q=p*2.2+off;
@@ -926,20 +1343,36 @@ void main(){
   if(wind>0.)T*=1.+wind*2.*fbm(p*7.+off+fbm(p*3.+off));
   // Dipole-like g-mode pattern (l=2, m=1)
   if(puls>0.)T*=1.+puls*3.*p.y*p.x;
-  vec3 rag=vec3(gn(p*90.+off),gn(p*90.+off+4.),gn(p*90.+off+8.));
   for(int i=0;i<nspot;i++){
     vec4 a=texelFetch(spot,ivec2(0,i),0),b=texelFetch(spot,ivec2(1,i),0);
     float d=length(p-a.xyz),r=a.w;
     int kind=int(b.x+.5);
     if(d>r*(kind==0?3.5:1.5))continue;
     float soft=max(px,r*.06);
-    float dd=d*(1.+.22*gn(p*(2.5/r)+off)+.05*rag.x);
+    // Direction from the spot centre, for streaks that point inward
+    vec3 v0=(p-a.xyz)/r;
+    v0-=a.xyz*dot(v0,a.xyz);
+    float rho=length(v0),detail=smoothstep(10.,40.,r/px);
+    vec3 dir=v0/max(rho,1e-4);
+    float dd=d*(1.+.22*gn(p*(2.5/r)+off)+.045*detail*gn(dir*14.+off));
+    dir+=.04*gn(p*(6./r)+off);
     if(kind==0){
       float pen=1.-smoothstep(r-soft,r+soft,dd);
       float um=1.-smoothstep(r*.45-soft,r*.45+soft,dd);
-      float fil=1.+.04*gn(p*(14./r));
+      float fil=1.+detail*(.028*gn(dir*11.+vec3(rho*2.5)+off)+.014*gn(dir*23.+vec3(rho*5.)));
       T=mix(T,b.z*fil,pen);
-      T=mix(T,b.y,um);
+      if(um>0.){
+        // Umbra: darkest core, patchy field, light bridges and bright dots. 0 is umbra, 1 is penumbra.
+        float f=-.14+.3*smoothstep(.08,.5,dd/r)+.45*fbm(p*(6./r)+off);
+        vec3 h=h33(a.xyz*57.);
+        if(h.x<.55){
+          vec3 cutDir=normalize(cross(a.xyz,h-.5));
+          float line=abs(dot(v0,cutDir)+(h.y-.5)*.3+.1*gn(p*(7./r)+off));
+          f+=(.5+.15*gn(p*(30./r)))*(1.-smoothstep(.015,.075,line))*smoothstep(18.,40.,r/px);
+        }
+        f+=.35*smoothstep(.25,.6,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
+        T=mix(T,b.y+(b.z-b.y)*clamp(f,-.18,.8),um);
+      }
       // Faculae surround active regions
       fac=max(fac,(1.-smoothstep(r*1.4,r*3.3,dd))*(1.-pen)*smoothstep(0.,.4,gn(p*(5./r)+2.)+.1));
     }else if(kind==1){
@@ -965,25 +1398,38 @@ void main(){
       T=mix(T,b.y,m);
     }
   }
+  return vec2(T,fac);
+}
+void main(){
+  vec2 fc=gl_FragCoord.xy+vec2(0.,y0);
+  vec3 sum=vec3(0.);
+  vec2 mean=vec2(0.);
+  // Four samples per pixel smooth lanes and spot edges
+  for(int j=0;j<4;j++){
+    vec2 s=sampleAt(fc+vec2(j%2,j/2)*.5-.25);
+    mean+=s*.25;
+    if(mode<2){
+      float T=mode==1?max(base+(s.x-base)*3.,800.):s.x;
+      vec3 c=bb(T)*tint*norm*expo;
+      // Keeps hue when a channel would clip
+      sum+=.25*c/max(1.,max(c.r,max(c.g,c.b)));
+    }
+  }
   // Mode 3 feeds the sphere preview: 16 bit log temperature plus faculae
   if(mode==3){
-    float v=floor(clamp(log(T/300.)/log(1e7/300.),0.,1.)*65535.+.5);
-    o=vec4(floor(v/256.)/255.,mod(v,256.)/255.,fac,1.);
+    float v=floor(clamp(log(mean.x/300.)/log(1e7/300.),0.,1.)*65535.+.5);
+    o=vec4(floor(v/256.)/255.,mod(v,256.)/255.,mean.y,1.);
     return;
   }
-  if(mode==2){o=vec4(vec3(clamp((T-tlo)/(thi-tlo),0.,1.)),1.);return;}
-  if(mode==1)T=max(base+(T-base)*3.,800.);
-  vec3 c=bb(T)*tint*norm*expo;
-  // Keeps hue when a channel would clip
-  c/=max(1.,max(c.r,max(c.g,c.b)));
-  c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+  if(mode==2){o=vec4(vec3(clamp((mean.x-tlo)/(thi-tlo),0.,1.)),1.);return;}
+  vec3 c=mix(sum*12.92,1.055*pow(sum,vec3(1./2.4))-.055,step(.0031308,sum));
   o=vec4(c+(h33(vec3(fc,1.)).x-.5)/255.,1.);
 }`;
 
       // Ray traces an oblate star, with light bending for compact objects
       const BALL = `#version 300 es
 precision highp float;
-uniform sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
+uniform highp sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
 uniform vec3 tint;
 uniform float zoom;
 uniform int npt;
@@ -1027,7 +1473,8 @@ vec3 surface(vec2 s){
 }
 void main(){
   vec2 s=(gl_FragCoord.xy-.5*res)/(.5*res.x)*zoom;
-  vec3 c=surface(s);
+  vec3 c=vec3(0.);
+  for(int j=0;j<4;j++)c+=.25*surface(s+(vec2(j%2,j/2)-.5)*zoom/res.x);
   // Points arrive in view space, so z decides what the star hides
   float rr=dot(s,s),front=rr<1.?sqrt(1.-rr):-9.,glow=0.,halo=0.;
   for(int i=0;i+1<npt;i++){
@@ -1108,11 +1555,19 @@ void main(){
       const map = $("map"),
         mapCtx = map.getContext("2d");
 
+      // Shows progress on the map and on the loading screen
+      function busy(label, x) {
+        $("busy").hidden = false;
+        $("busytxt").textContent = `${label} ${Math.round(100 * x)}%`;
+        $("busyprog").value = x;
+        $("lprog").value = 0.3 + 0.7 * x;
+      }
+
       async function renderTiles(m, W, H, mode, out) {
         const { gl, loc } = mapGl,
           id = job;
         // Small tiles stop the GPU driver from timing out
-        const th = clamp(Math.floor(2e7 / (W * (20 + m.spots.length))), 8, 256);
+        const th = clamp(Math.floor(5e6 / (W * (20 + m.spots.length))), 8, 256);
         glCv.width = W;
         glCv.height = mode === 3 ? H : th;
         const data = new Float32Array(Math.max(m.spots.length, 1) * 12);
@@ -1168,8 +1623,10 @@ void main(){
               W,
               rows,
             );
-          $("status").textContent =
-            `Rendering ${Math.round((100 * (y + rows)) / H)}%`;
+          busy(
+            mode === 3 ? "Building preview" : "Rendering map",
+            (y + rows) / H,
+          );
           await new Promise((done) => requestAnimationFrame(done));
         }
         return id === job;
@@ -1303,6 +1760,8 @@ void main(){
           m.norm = 1 / Math.max(...hot.map((v, i) => v * m.tint[i]));
           showValues(m);
           $("dl").disabled = true;
+          $("stale").hidden = true;
+          $("status").textContent = "Rendering.";
           const W = +$("res").value,
             H = W / 2;
           map.width = W;
@@ -1342,14 +1801,17 @@ void main(){
             notes.push(
               "This period exceeds break-up speed. The map uses 97% of break-up.",
             );
-          if (m.granCon > 0 && (m.granF * 2 * Math.PI) / W > 0.5)
+          if (m.granCon > 0 && (m.granF * 2 * Math.PI) / W > 0.25)
             notes.push(
-              "Granules are smaller than two pixels here. Raise magnification to see them.",
+              "Granules are too small to resolve here. Raise magnification to see them.",
             );
           $("status").textContent = notes.join("\n");
           $("dl").disabled = false;
+          $("busy").hidden = true;
         } catch (e) {
-          if (id === job) $("status").textContent = e.message;
+          if (id !== job) return;
+          $("status").textContent = e.message;
+          $("busy").hidden = true;
         }
       }
 
@@ -1438,6 +1900,16 @@ void main(){
         $(id).addEventListener("input", () => {
           $("preset").value = "";
         });
+      for (const type of ["input", "change"]) {
+        $("form").addEventListener(type, (e) => {
+          if (!["preset", "impf"].includes(e.target.id) && cur)
+            $("stale").hidden = false;
+        });
+      }
+      $("rnd").addEventListener("click", () => {
+        $("seed").value = Math.floor(Math.random() * 1e9);
+        generate();
+      });
       $("form").addEventListener("submit", (e) => {
         e.preventDefault();
         generate();
@@ -1479,35 +1951,47 @@ void main(){
         drawBall();
       });
 
-      try {
-        mapGl = setup(glCv, FS);
-        ball = setup($("ball"), BALL);
-        const { gl, loc } = mapGl;
-        floatTex(gl, 0, LUTN, 1, lut);
-        floatTex(gl, 1, 3, 1, new Float32Array(12));
-        spotTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
-        gl.uniform1i(loc("lut"), 0);
-        gl.uniform1i(loc("spot"), 1);
-        ballTex = ball.gl.createTexture();
-        ball.gl.bindTexture(ball.gl.TEXTURE_2D, ballTex);
-        for (const [k, v] of [
-          ["MIN_FILTER", "LINEAR"],
-          ["MAG_FILTER", "LINEAR"],
-          ["WRAP_S", "REPEAT"],
-          ["WRAP_T", "CLAMP_TO_EDGE"],
-        ]) {
-          ball.gl.texParameteri(
-            ball.gl.TEXTURE_2D,
-            ball.gl["TEXTURE_" + k],
-            ball.gl[v],
-          );
+      async function start() {
+        // Two frames let the loading screen paint before the shader compile blocks the page
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        try {
+          $("lstep").textContent = "Compiling shaders...";
+          $("lprog").value = 0.1;
+          await frame();
+          await frame();
+          mapGl = setup(glCv, FS);
+          ball = setup($("ball"), BALL);
+          const { gl, loc } = mapGl;
+          floatTex(gl, 0, LUTN, 1, lut);
+          floatTex(gl, 1, 3, 1, new Float32Array(12));
+          spotTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+          gl.uniform1i(loc("lut"), 0);
+          gl.uniform1i(loc("spot"), 1);
+          ballTex = ball.gl.createTexture();
+          ball.gl.bindTexture(ball.gl.TEXTURE_2D, ballTex);
+          for (const [k, v] of [
+            ["MIN_FILTER", "LINEAR"],
+            ["MAG_FILTER", "LINEAR"],
+            ["WRAP_S", "REPEAT"],
+            ["WRAP_T", "CLAMP_TO_EDGE"],
+          ]) {
+            ball.gl.texParameteri(
+              ball.gl.TEXTURE_2D,
+              ball.gl["TEXTURE_" + k],
+              ball.gl[v],
+            );
+          }
+          $("preset").value = "Sun (G2 V)";
+          usePreset("Sun (G2 V)");
+          $("lstep").textContent = "Rendering the first map...";
+          await generate();
+        } catch (e) {
+          $("status").textContent = e.message;
         }
-        $("preset").value = "Sun (G2 V)";
-        usePreset("Sun (G2 V)");
-        generate();
-      } catch (e) {
-        $("status").textContent = e.message;
+        $("loader").hidden = true;
+        document.body.classList.remove("loading");
       }
+      start();
     </script>
   </body>
 </html>
