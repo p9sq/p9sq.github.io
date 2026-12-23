@@ -660,7 +660,17 @@
         <div id="spheres">
           <figure>
             <canvas id="ball" width="720" height="720"></canvas>
-            <figcaption>3D preview. Drag to rotate.</figcaption>
+            <figcaption>3D preview. Drag to rotate. Scroll to zoom.</figcaption>
+            <label class="check"
+              >Zoom
+              <input
+                id="zoom"
+                type="range"
+                min="1"
+                max="10"
+                step="0.5"
+                value="1"
+            /></label>
             <label class="check"
               ><input id="loops" type="checkbox" checked /> Flare loops
               (hydrogen-alpha look)</label
@@ -1751,7 +1761,7 @@ precision highp float;
 uniform highp sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
 uniform vec3 tint;
 uniform float zoom, ld, teff, base, tlo, thi;
-uniform int mode;
+uniform int mode, ss;
 uniform vec3 ldCol;
 uniform int npt;
 uniform vec4 pts[104];
@@ -1798,7 +1808,8 @@ vec3 surface(vec2 s){
 void main(){
   vec2 s=(gl_FragCoord.xy-.5*res)/(.5*res.x)*zoom;
   vec3 c=vec3(0.);
-  for(int j=0;j<4;j++)c+=.25*surface(s+(vec2(j%2,j/2)-.5)*zoom/res.x);
+  // Large textures need more samples per pixel to avoid speckle
+  for(int j=0;j<ss*ss;j++)c+=surface(s+((vec2(j%ss,j/ss)+.5)/float(ss)-.5)*2.*zoom/res.x)/float(ss*ss);
   // Points arrive in view space, so z decides what the star hides
   float rr=dot(s,s),front=rr<1.?sqrt(1.-rr):-9.,glow=0.,halo=0.;
   for(int i=0;i+1<npt;i++){
@@ -2028,9 +2039,14 @@ void main(){
         );
         gl.uniform4fv(loc("pts"), pts);
         gl.uniform1i(loc("npt"), loops.length);
+        const near = +$("zoom").value;
         gl.uniform1f(
           loc("zoom"),
-          loops.length ? Math.max(1.08, 1.06 + cur.flare.top) : 1.08,
+          (loops.length ? Math.max(1.08, 1.06 + cur.flare.top) : 1.08) / near,
+        );
+        gl.uniform1i(
+          loc("ss"),
+          clamp(Math.ceil(cur.texW / (2100 * near)), 2, 4),
         );
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -2193,7 +2209,13 @@ void main(){
           map.width = W;
           map.height = H;
           if (!(await renderTiles(m, W, H, +$("mode").value, mapCtx))) return;
-          if (!(await renderTiles(m, 2048, 1024, 3, null))) return;
+          const PW = Math.min(
+            W,
+            ball.gl.getParameter(ball.gl.MAX_TEXTURE_SIZE),
+            mapGl.gl.getParameter(mapGl.gl.MAX_VIEWPORT_DIMS)[0],
+          );
+          if (!(await renderTiles(m, PW, PW / 2, 3, null))) return;
+          m.texW = PW;
           const { gl } = ball;
           gl.bindTexture(gl.TEXTURE_2D, ballTex);
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -2205,6 +2227,8 @@ void main(){
             gl.UNSIGNED_BYTE,
             glCv,
           );
+          // Frees the large frame buffer
+          glCv.width = glCv.height = 1;
           cur = m;
           if (m.flare) {
             const [x, y, z] = m.flare.site;
@@ -2321,7 +2345,9 @@ void main(){
         const box = el.getBoundingClientRect(),
           thumb = 16;
         const share = (el.value - el.min) / (el.max - el.min);
-        $("tip").textContent = el.id === "mag" ? `${el.value}x` : el.value;
+        $("tip").textContent = ["mag", "zoom"].includes(el.id)
+          ? `${el.value}x`
+          : el.value;
         $("tip").style.left =
           `${box.left + thumb / 2 + share * (box.width - thumb)}px`;
         $("tip").style.top = `${box.top - 4}px`;
@@ -2470,6 +2496,16 @@ void main(){
         generate();
       });
       $("limb").addEventListener("change", drawBall);
+      $("zoom").addEventListener("input", drawBall);
+      $("ball").addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          $("zoom").value = +$("zoom").value + (e.deltaY < 0 ? 0.5 : -0.5);
+          drawBall();
+        },
+        { passive: false },
+      );
       $("loops").addEventListener("change", drawBall);
       $("dl").addEventListener("click", () => {
         map.toBlob((blob) => {
@@ -2501,8 +2537,10 @@ void main(){
         });
       $("ball").addEventListener("pointermove", (e) => {
         if (!drag) return;
-        yaw -= (e.clientX - drag[0]) * 0.006;
-        pitch = clamp(pitch + (e.clientY - drag[1]) * 0.006, -1.55, 1.55);
+        // Slower turns when zoomed in
+        const step = 0.006 / +$("zoom").value;
+        yaw -= (e.clientX - drag[0]) * step;
+        pitch = clamp(pitch + (e.clientY - drag[1]) * step, -1.55, 1.55);
         drag = [e.clientX, e.clientY];
         drawBall();
       });
