@@ -2889,7 +2889,7 @@
           pol = [3, 0, 3, 0];
         // Storm kind: 1 red-spot style anticyclone, 2 dark spot with bright companions, 3 planet-encircling convective storm
         // Cold gas giants with strong jets, like Saturn, still host one big storm of the convective kind
-        const gws =
+        const gwsOk =
           !bdx &&
           cls.c === "gas" &&
           nv === 0 &&
@@ -2897,6 +2897,8 @@
           S >= 1.8 &&
           (reg === "fast" || reg === "medium") &&
           !cloudless;
+        // Saturn's great storms come about every 30 years and last months, so most seeds show a quiet planet (Sayanagi 2017)
+        const gws = gwsOk && hz(2) < 0.25;
         const nvOut = gws ? 1 : nv;
         const sk =
           bdx || puff > 0.5
@@ -2986,7 +2988,8 @@
           Math.abs(scy * 57.2958) < 0.5
             ? "on the equator"
             : `near ${Math.round(Math.abs(scy) * 57.2958)} ${scy < 0 ? "S" : "N"}`;
-        let sa = 0.12,
+        let irr = 0.5,
+          sa = 0.12,
           sb = 0.062,
           ssh = 0.5,
           ssw = 0,
@@ -3026,8 +3029,23 @@
             0.95,
           );
           const ar = Math.sqrt((1 + beta) / (1 - beta));
-          sb = clamp((0.7 * Math.PI) / nbC, 0.03, 0.1);
-          sa = clamp(sb * ar, 0.07, 0.3);
+          sb = clamp((0.85 * Math.PI) / nbC, 0.03, 0.13);
+          sa = clamp(sb * ar, 0.07, 0.34);
+          // Spots shrink and round off as they age (the Great Red Spot went from about 40000 km long in 1880 to about 16000 km now).
+          // A young or growing spot stays long. Real Jupiter sits at the shrunken stage.
+          const stg = REAL_LAT[d.pre] != null ? 0.85 : hz(2);
+          sa = clamp(sa * (1.7 - 0.9 * stg), 0.06, 0.42);
+          sb = clamp(sb * (0.92 + 0.12 * stg), 0.03, 0.14);
+          // Outline: small-storm merger feed and internal heat stir the flow and distort the vortex. A calm, weak vortex stays a clean oval.
+          irr = clamp(
+            0.1 +
+              0.45 * feed +
+              0.35 * act +
+              0.25 * (1 - stg) +
+              0.3 * (hz(4) - 0.5),
+            0,
+            1,
+          );
           const uv = clamp(
             0.5 + 0.125 * Math.log2(Math.pow(Math.max(d.pt, 20) / 110, 4)),
             0,
@@ -3105,6 +3123,9 @@
         if (pol[0])
           status += `\nPoles: N ${pd(pol[0], pol[1])}, S ${pd(pol[2], pol[3])}.`;
         if (sk && !cloudless) status += `\nStorm: ${skName} ${sLatTxt}.`;
+        else if (gwsOk && !gws)
+          status +=
+            "\nNo great storm this time. Saturn-like planets erupt one about every 30 years, so most seeds stay quiet.";
         if (sk === 1 && !cloudless)
           status += ` Spot ${fmt(sLen)} by ${fmt(sHgt)} degrees, ${ssh < 0.25 ? "pale orange" : ssh < 0.5 ? "orange" : ssh < 0.75 ? "red-orange" : "deep red"}.`;
         if (sk === 1 && !cloudless)
@@ -3188,6 +3209,7 @@
           hm,
           hl,
           gt,
+          irr,
           sa,
           sb,
           ssh,
@@ -3256,7 +3278,7 @@ precision highp float;
 uniform vec2 u_res; uniform float u_y0;
 uniform vec3 u_so,u_ho,u_cz,u_cb,u_ca,u_cs,u_cp,u_hz,u_em,u_cc;
 uniform vec4 u_pol;
-uniform float u_te,u_cls,u_act,u_sk,u_pr,u_ht,u_emi,u_nb,u_con,u_nv,u_fs,u_bw,u_wind,u_tl,u_cl,u_hp,u_dt,u_ov,u_ci,u_hs,u_dr,u_hoff,u_sl,u_wc,u_wb,u_sea,u_sa,u_sb,u_ssh,u_ssw,u_shl,u_shi,u_shg,u_scy,u_tsh,u_hq,u_hm,u_hl,u_gt,u_cv,u_cvd,u_cvn;
+uniform float u_te,u_cls,u_act,u_sk,u_pr,u_ht,u_emi,u_nb,u_con,u_nv,u_fs,u_bw,u_wind,u_tl,u_cl,u_hp,u_dt,u_ov,u_ci,u_hs,u_dr,u_hoff,u_sl,u_wc,u_wb,u_sea,u_sa,u_sb,u_ssh,u_ssw,u_shl,u_shi,u_shg,u_scy,u_tsh,u_hq,u_hm,u_hl,u_gt,u_irr,u_cv,u_cvd,u_cvn;
 out vec4 o;
 const float PI=3.14159265;
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
@@ -3308,6 +3330,8 @@ vec4 ovals(vec2 q,float ch,float prob,float amin,float amax,float so,float ew){
       float a=amin*pow(amax/amin,h2.z*h2.z);
       vec2 d=vec2(wr(q.x-cx)*cos(cy),q.y-cy)/vec2(a*1.7,a);
       float rr=length(d);
+      if(rr>2.)continue;
+      {float th=atan(d.y,d.x);rr/=max(.6,1.+mix(.4,1.,u_irr)*(.16*sin(2.*th+h.x*60.)+.1*sin(3.*th+h.z*60.))+mix(.4,1.,u_irr)*.14*gn(vec3(cos(th),sin(th),h.y*9.)*1.6));}
       if(rr>1.6)continue;
       float sw=.9+.1*gn(vec3(d*2.,h.y*9.));
       float m=smoothstep(1.02,1.02-ew,rr)*sw*(1.-.25*smoothstep(.5,0.,rr));
@@ -3335,6 +3359,8 @@ vec4 ovalsP(vec2 x,float cs,float prob,float amin,float amax,float so){
       float a=amin*pow(amax/amin,h2.z*h2.z);
       vec2 d=(x-c)/a;
       float rr=length(d);
+      if(rr>2.)continue;
+      {float th=atan(d.y,d.x);rr/=max(.6,1.+.14*sin(2.*th+h.x*60.)+.09*sin(3.*th+h.z*60.)+.12*gn(vec3(cos(th),sin(th),h.y*9.)*1.6));}
       if(rr>1.6)continue;
       float m=smoothstep(1.05,.8,rr);
       float ring=exp(-pow(rr-.95,2.)*30.);
@@ -3409,7 +3435,7 @@ void main(){
     }
   }
   float gtw=(u_sk>.5&&u_sk<1.5)?mix(.35,1.,u_gt):1.;
-  float vm=0.,vs=1.,vr=0.,vsz=0.,wake=0.,moat=0.,vsp=.5,vf=0.,vcl=0.,vrr=1.,varc=0.;
+  float vspi=.5;float vm=0.,vs=1.,vr=0.,vsz=0.,wake=0.,moat=0.,vsp=.5,vf=0.,vcl=0.,vrr=1.,varc=0.;
   vec2 eG=vec2(99.);
   float gcx=0.;
   // Large vortices: a mild rotation of sample positions gives concentric flow with thin spiral arms
@@ -3444,8 +3470,22 @@ void main(){
       float ym=1.;
       if(i==0&&u_sk>.5){float dsg=(u_sk>.5&&u_sk<2.5)?-1.:1.;ym=u_scy*dsg>0.?1.:-1.;}
       vec2 e=vec2(wr(q.x-cx)*cos(cy),(q.y-cy)*ym)/vec2(a,b);
-      float rr=length(e);
       float bigv=smoothstep(.07,.1,a);
+      // Outline: a lens with a blunt and a pointed end and a curved flank, plus low harmonics and noise, so no storm is a clean ellipse
+      float rr;
+      {vec3 hs=h33(vec3(float(i)*2.9,u_so.y*.2+1.3,u_so.x*.2+5.1));
+       float s1=hs.x<.5?-1.:1.;
+       vec2 ew=e;
+       float wi=mix(.15,1.,u_irr)*mix(.4,1.,bigv);
+       ew.x+=s1*.28*ew.y*ew.y*wi;
+       ew.y/=1.+s1*.34*clamp(ew.x,-1.2,1.2)*wi;
+       rr=length(ew);
+       float th=atan(ew.y,ew.x);
+       rr/=max(.6,1.+mix(.3,1.,u_irr)*mix(1.,.45,bigv)*(.1*sin(2.*th+hs.x*6.28)+.08*sin(3.*th+hs.y*6.28)+.05*sin(5.*th+hs.z*6.28)+.1*gn(vec3(cos(th),sin(th),hs.x*9.+float(i))*1.6)));
+       // Spiral arms inside the vortex, wound by the spin direction
+       if(i==0){float lr=log(rr+.1),ph=th*sg*s1+2.4*lr;
+         // Soft streaks follow a spiral, but noise breaks them up so no regular arms show
+         vspi=clamp(.5+1.1*gn(vec3(cos(ph),sin(ph),lr*.9)*vec3(2.2,2.2,3.)+hs.z*9.)+.5*gn(vec3(cos(2.*ph),sin(2.*ph),lr*1.6)*vec3(3.,3.,5.)+hs.y*9.),0.,1.);}}
       float an=sg*(.65*smoothstep(1.6,.6,rr)+1.3*smoothstep(.95,.15,rr))*mix(.25,1.,bigv);
       // Red spot: calm hollow core, fast collar near the rim, weak opposite shear just outside
       if(u_sk>.5&&u_sk<1.5&&i==0)an=sg*(.3*smoothstep(.6,0.,rr)+1.05*exp(-pow((rr-.85)/.34,2.))-.14*exp(-pow((rr-1.55)/.25,2.)));
@@ -3470,7 +3510,7 @@ void main(){
       q=vec2(cx+e2.x/cos(cy),cy+e2.y*ym);
       // Turbulent wake: the sample position is shaken downstream, giving ragged filaments
       float wk=exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.18*min(e.x,0.))*smoothstep(.9,1.3,rr)*bigv*gtw;
-      q+=wk*.03*vec2(gn(vec3(q*34.,3.1)),gn(vec3(q*34.,8.2)));
+      q+=wk*(.02+.035*u_irr)*vec2(gn(vec3(q*34.,3.1)),gn(vec3(q*34.,8.2)));
       // Tail as a real flow feature: along a lane that leaves the storm's upper left, the sample is pulled
       // from the belt to the south, so dark belt material is drawn out into the zone as a tapering streak
       float exl=min(e.x,0.);
@@ -3728,7 +3768,7 @@ void main(){
       if(u_sk>.5&&u_sk<1.5){
         // Orange when the chromophore is thin, deep red when a tall storm carries it into strong UV
         vec3 shd=mix(vec3(.88,.58,.34),vec3(.62,.18,.12),u_ssh);
-        vcol=mix(vcol,shd,.75*big*u_ssw);
+        vcol=mix(vcol,shd,.5*big*u_ssw);
       }
       if(gdsK>.5)vcol=u_cb*.34*vec3(.85,.95,1.15);
       if(u_sk>2.5&&u_sk<3.5)vcol=u_cb*.7;
@@ -3736,7 +3776,13 @@ void main(){
       float colw=u_sk>1.5?.25:1.;
       // Filled oval with a deeper core and lighter rim, keeping some cloud texture, then a bright collar around it
       vec3 vin=mix(vcol,vec3(dot(vcol,vec3(.33))),.25)*mix(1.08,.82,smoothstep(.9,.0,vrr))*(.92+.16*vsp);
+      // Cream and tan swirls wind through the core, with a deeper tone at the centre, so the spot is not a flat disc
+      vec3 cream=mix(bright,mix(vec3(.93,.8,.62),vec3(.86,.62,.46),.5*u_ssh),.5);
+      float sw2=vspi;
+      vin=mix(vin,cream,(u_sk>.5&&u_sk<1.5?.85:.25)*(.25+.75*(1.-sw2))*smoothstep(1.1,.15,vrr));
+      vin*=.88+.24*sw2;
       c=mix(c,mix(c*sal,vin,.5),vf*st);
+      c=mix(c,bright*1.02,vf*st*(1.-vspi)*.22*smoothstep(1.,.2,vrr));
       // Pale collar separates the storm from its belt. Light noise keeps the edge uneven.
       float jit=mix(1.,clamp(.8+.5*gn(vec3(eG*1.3,4.1))+.3*gn(vec3(eG*3.7,9.3)),0.,1.3),.35);
       c=mix(c,bright*1.04,clamp(vcl,0.,1.)*.62*colw*jit*mix(.35,1.,big)*st);
@@ -4044,6 +4090,7 @@ void main(){
           "hm",
           "hl",
           "gt",
+          "irr",
           "cv",
           "cvd",
           "cvn",
