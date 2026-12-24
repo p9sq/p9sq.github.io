@@ -722,12 +722,17 @@
           polar spots.
         </p>
         <p>
-          L-type brown dwarfs: 1300 to 2300 K. Their spots are clouds of
-          silicate and iron, drawn as bands with waves (Apai et al. 2017),
-          patches and oval storms. Magnetic starspots are left out because their
-          cool gas is close to neutral (Mohanty et al. 2002). Colour follows
-          sodium and potassium absorption (Burrows et al. 2001). Cloud layout
-          and contrast are estimates. Brightness is scaled up, since a real L
+          L-type brown dwarfs: 1300 to 2300 K. Clouds come from the brown dwarf
+          model of the gas giant generator, with its cloud cover, bands, jets
+          and small storms. A giant storm appears at 1,700 K or below when the
+          Rossby deformation radius (2,170 m/s divided by the Coriolis term, Tan
+          and Showman 2021) reaches 7 percent of the radius. Cool dwarfs with
+          weak damping keep bands and long lived vortices at mid and high
+          latitudes (Zhang and Showman 2014). The equator belongs to waves (Tan
+          and Showman 2021). Both cut off values are estimates. The storm shape
+          and flow come from the Great Red Spot code, without its red dye.
+          Magnetic starspots are left out because their cool gas is close to
+          neutral (Mohanty et al. 2002). Brightness is scaled up, since a real L
           dwarf is dim. For T and Y dwarfs, use your gas giant generator.
         </p>
         <p>
@@ -775,6 +780,3102 @@
         </p>
       </section>
     </main>
+    <script>
+      // Brown dwarf climate model and map shader from the gas giant generator
+      const GasBD = (() => {
+        const G = 6.6743e-11,
+          SB = 5.670374e-8,
+          KB = 1.380649e-23,
+          MH = 1.6735575e-27,
+          AU = 1.495978707e11;
+        const E = {
+          Me: 5.9722e24,
+          Mn: 1.02413e26,
+          Mj: 1.89813e27,
+          Ms: 1.98841e30,
+          Re: 6.378137e6,
+          Rn: 2.4764e7,
+          Rj: 7.1492e7,
+          Rs: 6.957e8,
+          Ls: 3.828e26,
+          Rjo: 7.7857e11,
+        };
+
+        // One place to tune class, subtype and condensation settings
+        const CFG = {
+          mini: [1, 10],
+          ice: [10, 30],
+          miniMinR: 1.6,
+          puffyR: 8,
+          sub: [
+            ["frigid", 50],
+            ["cold", 90],
+            ["cool", 150],
+            ["temperate", 250],
+            ["warm", 500],
+            ["hot", 1000],
+            ["torrid", Infinity],
+          ],
+          win: [0.55, 1.0],
+          // Condensation temperatures near 1 bar, solar composition (Lodders 2003, Morley 2012)
+          cond: [
+            ["methane", 80],
+            ["ammonia", 140],
+            ["ammonium hydrosulfide", 215],
+            ["water", 255],
+            ["KCl", 650],
+            ["ZnS", 750],
+            ["Na2S", 1000],
+            ["silicate", 1750],
+          ],
+          wind: { gas: 60, ice: 180, mini: 100 },
+          mu: { gas: 2.3, ice: 2.6, mini: 2.8 },
+        };
+
+        const TU = [
+          ["K", 1, 0],
+          ["C", 1, 273.15],
+          ["F", 5 / 9, 255.372],
+        ];
+        // Unit lists: [name, factor to SI, offset]
+        const FIELDS = [
+          {
+            id: "pm",
+            g: "p",
+            n: "Mass",
+            u: [
+              ["kg", 1],
+              ["Earth masses", E.Me],
+              ["Neptune masses", E.Mn],
+              ["Jupiter masses", E.Mj],
+            ],
+            d: 3,
+          },
+          {
+            id: "pr",
+            g: "p",
+            n: "Radius",
+            u: [
+              ["km", 1e3],
+              ["Earth radii", E.Re],
+              ["Neptune radii", E.Rn],
+              ["Jupiter radii", E.Rj],
+              ["solar radii", E.Rs],
+            ],
+            d: 3,
+          },
+          { id: "pt", g: "p", n: "Equilibrium temperature", u: TU, d: 0 },
+          { id: "pi", g: "p", n: "Internal temperature", u: TU, d: 0 },
+          {
+            id: "pa",
+            g: "p",
+            n: "Semimajor axis",
+            u: [
+              ["AU", AU],
+              ["km", 1e3],
+              ["Jupiter orbital radii", E.Rjo],
+            ],
+            d: 0,
+          },
+          {
+            id: "pp",
+            g: "p",
+            n: "Orbital period",
+            u: [
+              ["hours", 3600],
+              ["days", 86400],
+              ["years", 3.15576e7],
+            ],
+            d: 1,
+          },
+          {
+            id: "pw",
+            g: "p",
+            n: "Rotation period",
+            u: [
+              ["hours", 3600],
+              ["days", 86400],
+            ],
+            d: 0,
+          },
+          { id: "ag", g: "p", n: "Geometric albedo (0 to 1)", alb: 1 },
+          { id: "ab", g: "p", n: "Bond albedo (0 to 1)", alb: 1 },
+          { id: "tl", g: "p", n: "Tidally locked", chk: 1 },
+          {
+            id: "sm",
+            g: "s",
+            n: "Mass",
+            u: [
+              ["kg", 1],
+              ["solar masses", E.Ms],
+            ],
+            d: 1,
+          },
+          {
+            id: "sr",
+            g: "s",
+            n: "Radius",
+            u: [
+              ["km", 1e3],
+              ["solar radii", E.Rs],
+            ],
+            d: 1,
+          },
+          {
+            id: "sl",
+            g: "s",
+            n: "Bolometric luminosity",
+            u: [
+              ["W", 1],
+              ["solar luminosities", E.Ls],
+            ],
+            d: 1,
+          },
+          {
+            id: "sv",
+            g: "s",
+            n: "Visual luminosity",
+            u: [
+              ["W", 1],
+              ["solar luminosities", E.Ls],
+            ],
+            d: 1,
+          },
+          { id: "st", g: "s", n: "Temperature", u: TU, d: 0 },
+        ];
+        const ANG = [
+          ["degrees", Math.PI / 180],
+          ["radians", 1],
+        ];
+        FIELDS.splice(
+          7,
+          0,
+          { id: "po", g: "p", n: "Obliquity", u: ANG, d: 0, ang: Math.PI },
+          {
+            id: "pn",
+            g: "p",
+            n: "Equatorial ascending node",
+            u: ANG,
+            d: 0,
+            ang: 2 * Math.PI,
+          },
+        );
+        FIELDS.splice(
+          12,
+          0,
+          { id: "op", g: "p", n: "Optional orbital parameters", chk: 1 },
+          {
+            id: "pe",
+            g: "p",
+            n: "Eccentricity (0 to below 1)",
+            ecc: 1,
+            opt: 1,
+          },
+          {
+            id: "pc",
+            g: "p",
+            n: "Inclination",
+            u: ANG,
+            d: 0,
+            ang: Math.PI,
+            opt: 1,
+          },
+          {
+            id: "pl",
+            g: "p",
+            n: "Ascending node",
+            u: ANG,
+            d: 0,
+            ang: 2 * Math.PI,
+            opt: 1,
+          },
+          {
+            id: "pg",
+            g: "p",
+            n: "Argument of periapsis",
+            u: ANG,
+            d: 0,
+            ang: 2 * Math.PI,
+            opt: 1,
+          },
+          {
+            id: "pq",
+            g: "p",
+            n: "Mean anomaly",
+            u: ANG,
+            d: 0,
+            ang: 2 * Math.PI,
+            opt: 1,
+          },
+        );
+        // Circumbinary toggle and a second set of star fields, shown only when it is on
+        FIELDS.splice(
+          FIELDS.findIndex((f) => f.id === "sm"),
+          0,
+          { id: "cb", g: "s", n: "Circumbinary", chk: 1 },
+        );
+        for (const [a, b] of [
+          ["sm", "bm"],
+          ["sr", "br"],
+          ["sl", "bl"],
+          ["sv", "bv"],
+          ["st", "bt"],
+        ]) {
+          FIELDS.push({ ...FIELDS.find((f) => f.id === a), id: b, bin: 1 });
+        }
+        FIELDS.push(
+          {
+            id: "bs",
+            g: "s",
+            n: "Separation",
+            u: [
+              ["km", 1e3],
+              ["AU", AU],
+            ],
+            d: 1,
+            bin: 1,
+            pair: 1,
+          },
+          {
+            id: "be",
+            g: "s",
+            n: "Eccentricity (0 to below 1)",
+            ecc: 1,
+            bin: 1,
+            pair: 1,
+          },
+        );
+        FIELDS.splice(
+          FIELDS.findIndex((f) => f.id === "pr"),
+          0,
+          {
+            id: "pf",
+            g: "p",
+            n: "Formed like a planet, not a star-bound brown dwarf",
+            chk: 1,
+            pf: 1,
+          },
+          {
+            id: "ae",
+            g: "p",
+            n: "Age",
+            u: [
+              ["Myr", 3.15576e13],
+              ["Gyr", 3.15576e16],
+              ["years", 3.15576e7],
+            ],
+            d: 1,
+            bd: 1,
+          },
+          { id: "bz", g: "p", n: "Metallicity [Fe/H], Sun is 0", fh: 1, bd: 1 },
+        );
+        FIELDS.splice(
+          FIELDS.findIndex((f) => f.id === "st") + 1,
+          0,
+          { id: "sz", g: "s", n: "Metallicity [Fe/H], Sun is 0", fh: 1, ex: 1 },
+          {
+            id: "sg",
+            g: "s",
+            n: "Age",
+            u: [
+              ["Myr", 3.15576e13],
+              ["Gyr", 3.15576e16],
+            ],
+            d: 1,
+            ex: 1,
+          },
+        );
+        FIELDS.splice(FIELDS.findIndex((f) => f.id === "pw") + 1, 0, {
+          id: "pk",
+          g: "p",
+          n: "Vertical mixing Kzz",
+          u: [
+            ["cm²/s", 1e-4],
+            ["m²/s", 1],
+          ],
+          d: 0,
+        });
+        // Planet only fields, hidden in brown dwarf mode
+        const PONLY = new Set([
+          "pf",
+          "pt",
+          "ag",
+          "ab",
+          "tl",
+          "op",
+          "pe",
+          "pc",
+          "pl",
+          "pg",
+          "pq",
+          "pa",
+          "pp",
+          "pk",
+        ]);
+        let mode = "planet";
+        const BYID = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
+
+        // Ten validation presets: [value, unit index]
+        const PRESETS = {
+          Jupiter: {
+            po: [3.13, 0],
+            pe: [0.0489],
+            pc: [1.303, 0],
+            pm: [1, 3],
+            pr: [69911, 0],
+            pi: [100, 0],
+            pa: [5.2044, 0],
+            pp: [11.862, 2],
+            pw: [9.925, 0],
+            ag: [0.538],
+            ab: [0.343],
+            sm: [1, 1],
+            sr: [1, 1],
+            st: [5772, 0],
+          },
+          Saturn: {
+            po: [26.73, 0],
+            pe: [0.0565],
+            pc: [2.485, 0],
+            pm: [95.16, 1],
+            pr: [58232, 0],
+            pi: [78, 0],
+            pa: [9.5826, 0],
+            pp: [29.457, 2],
+            pw: [10.656, 0],
+            ag: [0.499],
+            ab: [0.342],
+            sm: [1, 1],
+            sr: [1, 1],
+            st: [5772, 0],
+          },
+          Uranus: {
+            po: [97.77, 0],
+            pe: [0.0457],
+            pc: [0.773, 0],
+            pm: [14.536, 1],
+            pr: [25362, 0],
+            pi: [5, 0],
+            pa: [19.2184, 0],
+            pp: [84.011, 2],
+            pw: [17.24, 0],
+            ag: [0.488],
+            ab: [0.3],
+            sm: [1, 1],
+            sr: [1, 1],
+            st: [5772, 0],
+          },
+          Neptune: {
+            po: [28.32, 0],
+            pe: [0.0113],
+            pc: [1.77, 0],
+            pm: [17.147, 1],
+            pr: [24622, 0],
+            pi: [53, 0],
+            pa: [30.11, 0],
+            pp: [164.79, 2],
+            pw: [16.11, 0],
+            ag: [0.442],
+            ab: [0.29],
+            sm: [1, 1],
+            sr: [1, 1],
+            st: [5772, 0],
+          },
+          "HD 189733 A b": {
+            po: [0, 0],
+            pm: [1.138, 3],
+            pr: [1.138, 3],
+            pi: [100, 0],
+            pa: [0.03142, 0],
+            pp: [2.21857, 1],
+            tl: 1,
+            ag: [0.4],
+            ab: [0.1],
+            sm: [0.806, 1],
+            sr: [0.756, 1],
+            st: [5050, 0],
+          },
+          "Enaiposha (GJ 1214 b)": {
+            po: [0, 0],
+            pm: [6.26, 1],
+            pr: [2.74, 1],
+            pi: [30, 0],
+            pa: [0.0141, 0],
+            pp: [1.5804, 1],
+            tl: 1,
+            ag: [0.5],
+            ab: [0.33],
+            sm: [0.15, 1],
+            sr: [0.215, 1],
+            st: [3250, 0],
+          },
+          "WASP-12 A b": {
+            po: [0, 0],
+            pm: [1.47, 3],
+            pr: [1.937, 3],
+            pi: [100, 0],
+            pa: [0.0234, 0],
+            pp: [1.09142, 1],
+            tl: 1,
+            ag: [0.064],
+            ab: [0],
+            sm: [1.434, 1],
+            sr: [1.657, 1],
+            st: [6360, 0],
+          },
+          "Cuancoá (LTT 9779 b)": {
+            po: [0, 0],
+            pm: [29.32, 1],
+            pr: [4.72, 1],
+            pi: [50, 0],
+            pa: [0.01679, 0],
+            pp: [0.79205, 1],
+            tl: 1,
+            ag: [0.5],
+            ab: [0.31],
+            sm: [1.02, 1],
+            sr: [0.949, 1],
+            st: [5480, 0],
+          },
+          "Kepler-7 b": {
+            po: [0, 0],
+            pm: [0.433, 3],
+            pr: [1.478, 3],
+            pi: [100, 0],
+            pa: [0.06224, 0],
+            pp: [4.885525, 1],
+            tl: 1,
+            ag: [0.32],
+            ab: [0.2],
+            sm: [1.35, 1],
+            sr: [1.84, 1],
+            st: [5933, 0],
+          },
+          "Kepler-51 b": {
+            po: [0, 0],
+            pe: [0.03],
+            pm: [3.69, 1],
+            pr: [6.89, 1],
+            pa: [0.2469, 0],
+            pp: [45.1542, 1],
+            pw: [10, 0],
+            sm: [0.985, 1],
+            sr: [0.881, 1],
+            st: [5670, 0],
+            sz: [0.05],
+            sg: [500, 0],
+          },
+          "Kepler-51 c": {
+            po: [0, 0],
+            pe: [0.01],
+            pm: [4.43, 1],
+            pr: [8.98, 1],
+            pa: [0.3774, 0],
+            pp: [85.3139, 1],
+            pw: [10, 0],
+            sm: [0.985, 1],
+            sr: [0.881, 1],
+            st: [5670, 0],
+            sz: [0.05],
+            sg: [500, 0],
+          },
+          "Kepler-51 d": {
+            po: [0, 0],
+            pe: [0.01],
+            pm: [5.7, 1],
+            pr: [9.46, 1],
+            pa: [0.5002, 0],
+            pp: [130.1845, 1],
+            pw: [10, 0],
+            sm: [0.985, 1],
+            sr: [0.881, 1],
+            st: [5670, 0],
+            sz: [0.05],
+            sg: [500, 0],
+          },
+          "HD 80606 b": {
+            po: [0, 0],
+            pe: [0.93183],
+            pc: [89.24, 0],
+            pg: [301.113, 0],
+            pq: [0, 0],
+            op: 1,
+            pm: [4.164, 3],
+            pr: [1.032, 3],
+            pi: [100, 0],
+            pa: [0.4603, 0],
+            pp: [111.436765, 1],
+            pw: [93, 0],
+            ag: [0.3],
+            ab: [0.2],
+            sm: [1.05, 1],
+            sr: [1.04, 1],
+            st: [5574, 0],
+          },
+        };
+
+        // Brown dwarf presets. Mass, age, temperature and spin come from the papers listed in the info section.
+        const BDPRESETS = {
+          "Luhman 16 A": {
+            po: [0, 0],
+            pm: [34.2, 3],
+            ae: [700, 0],
+            pi: [1210, 0],
+            pw: [6.94, 0],
+          },
+          "Luhman 16 B": {
+            po: [0, 0],
+            pm: [27.9, 3],
+            ae: [700, 0],
+            pi: [1180, 0],
+            pw: [5.28, 0],
+          },
+          "SIMP 0136+0933": {
+            po: [0, 0],
+            pm: [12.7, 3],
+            ae: [200, 0],
+            pi: [1100, 0],
+            pw: [2.4, 0],
+          },
+          "WISE 0855-0714": {
+            po: [0, 0],
+            pm: [5, 3],
+            ae: [3, 1],
+            pi: [250, 0],
+          },
+          "Gliese 229 Ba": {
+            po: [0, 0],
+            pm: [38.1, 3],
+            ae: [2.45, 1],
+            pi: [860, 0],
+          },
+          "Gliese 229 Bb": {
+            po: [0, 0],
+            pm: [34.4, 3],
+            ae: [2.45, 1],
+            pi: [770, 0],
+          },
+        };
+
+        const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+        const sstep = (a, b, x) => {
+          const t = clamp((x - a) / (b - a), 0, 1);
+          return t * t * (3 - 2 * t);
+        };
+
+        // Fraction of blackbody power in 400 to 700 nm, links visual and bolometric luminosity
+        function visFrac(T) {
+          const h = 6.626e-34,
+            c = 2.998e8,
+            k = KB;
+          let a = 0,
+            b = 0;
+          for (let i = 0; i < 400; i++) {
+            const l = (100 + i * 12) * 1e-9; // 100 nm to 4900 nm
+            const x = (h * c) / (l * k * T);
+            const v = x > 700 ? 0 : 1 / (Math.pow(l, 5) * (Math.exp(x) - 1));
+            b += v;
+            if (l >= 400e-9 && l <= 700e-9) a += v;
+          }
+          return a / b;
+        }
+
+        // Rough mass to radius relation (Chen and Kipping 2017), SI in and out
+        function massToR(m) {
+          const x = m / E.Me;
+          const r =
+            x < 2.04
+              ? 1.008 * Math.pow(x, 0.279)
+              : x < 131.6
+                ? 0.8 * Math.pow(x, 0.589)
+                : 17.74 * Math.pow(x, -0.044);
+          return r * E.Re;
+        }
+        function rToMass(r) {
+          const x = r / E.Re;
+          return (x < 12 ? Math.pow(x / 0.8, 1 / 0.589) : 300) * E.Me;
+        }
+
+        // Fill empty values from physics. Returns filled copy and a source note per key
+        // Mixing length estimate Kzz = W H, with W = (H / R) U (Zhang and Showman 2018). U is the generator's own jet speed.
+        // This gives about 3e6 cm2/s for Jupiter and 3e10 for a 1500 K hot Jupiter, inside the published ranges.
+        function kzzEst(d) {
+          const Te = Math.pow(d.pt ** 4 + d.pi ** 4, 0.25),
+            c = classify(d.pm, d.pr).c;
+          const g = (G * d.pm) / d.pr ** 2,
+            H = (1.380649e-23 * Te) / (CFG.mu[c] * 1.6605e-27 * g);
+          const U =
+            (CFG.wind[c] + (c === "gas" ? 100 * (1 - sstep(90, 125, Te)) : 0)) *
+            (1 + 20 * sstep(900, 1800, Te));
+          return (H * H * U) / d.pr;
+        }
+        function solve(v) {
+          const d = { ...v },
+            src = {};
+          const set = (k, x, why) => {
+            if (d[k] == null && isFinite(x) && x > 0) {
+              d[k] = x;
+              src[k] = why;
+              return true;
+            }
+            return false;
+          };
+          if (d.ag == null && d.ab != null)
+            set("ag", Math.min(1, d.ab / 0.65), "Bond to geometric ratio 0.65");
+          if (d.ab == null && d.ag != null)
+            ((d.ab = d.ag * 0.65), (src.ab = "Bond to geometric ratio 0.65"));
+          if (d.ab == null && d.ag == null) {
+            d.ab = 0.3;
+            d.ag = 0.46;
+            src.ab = src.ag = "default";
+          }
+          // Eccentric orbits shift the orbit-averaged temperature, only when optional parameters are on
+          const fe = d.op && d.pe ? Math.pow(1 - d.pe ** 2, -0.125) : 1;
+          for (let i = 0; i < 8; i++) {
+            let ch = false;
+            const s = (k, x, w) => {
+              ch = set(k, x, w) || ch;
+            };
+            // Stefan-Boltzmann
+            if (d.sl == null && d.sr && d.st)
+              s(
+                "sl",
+                4 * Math.PI * d.sr ** 2 * SB * d.st ** 4,
+                "Stefan-Boltzmann",
+              );
+            else if (d.sr == null && d.sl && d.st)
+              s(
+                "sr",
+                Math.sqrt(d.sl / (4 * Math.PI * SB * d.st ** 4)),
+                "Stefan-Boltzmann",
+              );
+            else if (d.st == null && d.sl && d.sr)
+              s(
+                "st",
+                Math.pow(d.sl / (4 * Math.PI * SB * d.sr ** 2), 0.25),
+                "Stefan-Boltzmann",
+              );
+            // Visual and bolometric link
+            if (d.st) {
+              const f = visFrac(d.st);
+              if (d.sv == null && d.sl)
+                s("sv", d.sl * f, "blackbody band fraction");
+              if (d.sl == null && d.sv)
+                s("sl", d.sv / f, "blackbody band fraction");
+            }
+            // Mass and radius pair
+            if (d.pr == null && d.pm)
+              s("pr", massToR(d.pm), "mass-radius relation");
+            if (d.pm == null && d.pr)
+              s("pm", rToMass(d.pr), "mass-radius relation");
+            // Kepler third law
+            const mt = (d.sm || 0) + (d.pm || 0);
+            if (d.sm) {
+              if (d.pp == null && d.pa)
+                s(
+                  "pp",
+                  2 * Math.PI * Math.sqrt(d.pa ** 3 / (G * mt)),
+                  "Kepler",
+                );
+              if (d.pa == null && d.pp)
+                s(
+                  "pa",
+                  Math.cbrt((G * mt * d.pp ** 2) / (4 * Math.PI ** 2)),
+                  "Kepler",
+                );
+            } else if (d.pa && d.pp) {
+              s(
+                "sm",
+                (4 * Math.PI ** 2 * d.pa ** 3) / (G * d.pp ** 2) - (d.pm || 0),
+                "Kepler",
+              );
+            }
+            // Equilibrium temperature
+            const q = Math.pow(1 - d.ab, 0.25) * fe;
+            if (d.st && d.sr && d.pa)
+              s(
+                "pt",
+                d.st * Math.sqrt(d.sr / (2 * d.pa)) * q,
+                "equilibrium formula",
+              );
+            else if (d.pt && d.st && d.sr && d.pa == null && d.pp == null)
+              s(
+                "pa",
+                (d.sr / 2) * (d.st / d.pt) ** 2 * q * q,
+                "equilibrium formula",
+              );
+            else if (d.pt && d.sr && d.pa && d.st == null)
+              s(
+                "st",
+                d.pt / (Math.sqrt(d.sr / (2 * d.pa)) * q),
+                "equilibrium formula",
+              );
+            if (!ch) break;
+          }
+          if (d.sm == null && d.sr) {
+            d.sm = Math.pow(d.sr / E.Rs, 1.25) * E.Ms;
+            src.sm = "main sequence estimate";
+          }
+          if (d.pi == null && d.pm) {
+            d.pi = clamp(100 * Math.pow(d.pm / E.Mj, 0.25), 10, 400);
+            src.pi = "mass scaling estimate";
+          }
+          if (d.tl && d.pp) {
+            d.pw = d.pp;
+            src.pw = "tidal lock, equals orbital period";
+          }
+          if (d.pk == null && d.pt && d.pi && d.pm && d.pr) {
+            d.pk = kzzEst(d);
+            d.pkd = true;
+            src.pk =
+              "mixing length estimate from temperature, gravity and jet speed";
+          }
+          return { d, src };
+        }
+
+        // Brown dwarf limits in Jupiter masses: deuterium burning near 13, hydrogen burning near 75 to 80
+        const BD = { dLim: 13, hLim: 75, minM: 1 };
+        const GYR = 3.15576e16;
+        // Burrows et al. 2001 late-time cooling fit. The soft cap keeps young objects under 3200 K, where a power law fails.
+        function bdTeff(m, t) {
+          const T =
+            1550 * Math.pow(t / GYR, -0.32) * Math.pow(m / E.Ms / 0.05, 0.83);
+          return T / Math.pow(1 + Math.pow(T / 3200, 6), 1 / 6);
+        }
+        const bdMass = (T, t) =>
+          0.05 *
+          E.Ms *
+          Math.pow((T / 1550) * Math.pow(t / GYR, 0.32), 1 / 0.83);
+        // Approximate radius. Trends follow Burrows et al. 2011: a peak near 4 Jupiter masses, a minimum near 60 to 70, about 0.77 RJ at 5 Gyr and 0.9 RJ at 1 Gyr for old-model minima.
+        function bdRadius(m, t) {
+          const tab = [
+            [1, 1.02],
+            [4, 1.05],
+            [10, 1.0],
+            [30, 0.9],
+            [60, 0.78],
+            [70, 0.77],
+            [80, 0.78],
+          ];
+          const x = Math.log(clamp(m / E.Mj, 1, 80));
+          let r = tab[tab.length - 1][1];
+          for (let i = 1; i < tab.length; i++) {
+            if (x <= Math.log(tab[i][0])) {
+              const a = Math.log(tab[i - 1][0]),
+                b = Math.log(tab[i][0]);
+              r =
+                tab[i - 1][1] +
+                ((tab[i][1] - tab[i - 1][1]) * (x - a)) / (b - a);
+              break;
+            }
+          }
+          return r * clamp(Math.pow(t / (4.5 * GYR), -0.1), 0.95, 2) * E.Rj;
+        }
+        function solveBD(v) {
+          const d = { ...v },
+            src = {};
+          const set = (k, x, why) => {
+            if (d[k] == null && isFinite(x) && x > 0) {
+              d[k] = x;
+              src[k] = why;
+            }
+          };
+          set("ae", 3 * GYR, "typical field age, 3 Gyr");
+          if (d.pm == null && d.pi != null)
+            set("pm", bdMass(d.pi, d.ae), "cooling fit solved for mass");
+          if (d.pm != null) {
+            set("pi", bdTeff(d.pm, d.ae), "Burrows 2001 cooling fit");
+            set("pr", bdRadius(d.pm, d.ae), "cooling track fit");
+          }
+          set("pw", 5 * 3600, "typical spin, 2 to 10 hours");
+          set("pt", 2.7, "no host star");
+          d.ab = 0;
+          d.ag = d.pi ? refAlbedo(d.pi) : 0.1;
+          d.bd = true;
+          return { d, src };
+        }
+        function bdChecks(v, d) {
+          const w = {},
+            mj = d.pm / E.Mj;
+          if (d.pm != null && mj < BD.minM)
+            w.pm = "Below 1 Jupiter mass. Use planet mode.";
+          else if (d.pm != null && mj > 80)
+            w.pm =
+              "Above the hydrogen limit of about 75 to 80 Jupiter masses. This object is a star.";
+          if (v.pr != null && (v.pr < 0.6 * E.Rj || v.pr > 2.5 * E.Rj))
+            w.pr = "Brown dwarfs span about 0.7 to 2 Jupiter radii.";
+          if (v.pi != null && v.pi > 3200)
+            w.pi = "Hotter than a brown dwarf. Check mass and age.";
+          if (v.ae != null && v.ae > 13.8 * GYR)
+            w.ae = "Older than the universe.";
+          else if (v.ae != null && v.ae < 1e7 * 3.15576e7 && v.pi == null)
+            w.ae =
+              "Below 10 Myr the cooling fit is least reliable. Enter a temperature if you know it.";
+          return w;
+        }
+        // Compare entered values only. Returns {key: message}
+        function checkConsistency(v, d) {
+          const w = {};
+          const off = (a, b) => Math.abs(a / b - 1) > 0.05;
+          if (v.pp && v.pa && v.sm) {
+            const pk =
+              2 * Math.PI * Math.sqrt(v.pa ** 3 / (G * (v.sm + (d.pm || 0))));
+            if (off(v.pp, pk)) {
+              w.pp =
+                "Period disagrees with Kepler. Expected " +
+                fmt(pk / 86400) +
+                " days.";
+              w.pa = "Axis disagrees with period and star mass.";
+            }
+          }
+          if (v.sl && v.sr && v.st) {
+            const l = 4 * Math.PI * v.sr ** 2 * SB * v.st ** 4;
+            if (off(v.sl, l))
+              w.sl =
+                "Luminosity disagrees with radius and temperature. Expected " +
+                fmt(l / E.Ls) +
+                " solar.";
+          }
+          if (v.pt && v.st && v.sr && v.pa) {
+            const t =
+              v.st *
+              Math.sqrt(v.sr / (2 * v.pa)) *
+              Math.pow(1 - d.ab, 0.25) *
+              (v.op && v.pe ? Math.pow(1 - v.pe ** 2, -0.125) : 1);
+            if (off(v.pt, t))
+              w.pt =
+                "Temperature disagrees with star and orbit. Expected " +
+                fmt(t) +
+                " K.";
+          }
+          if (v.sl && v.sv && v.sv > v.sl)
+            w.sv = "Visual luminosity exceeds bolometric.";
+          return w;
+        }
+
+        // Number format: plain for mid range, exponent for the rest
+        function fmt(x) {
+          if (x == null || !isFinite(x)) return "-";
+          const a = Math.abs(x);
+          if (a !== 0 && (a >= 1e6 || a < 1e-3)) return x.toExponential(4);
+          return String(+x.toPrecision(5));
+        }
+
+        // Planet class from mass and radius
+        function classify(m, r) {
+          const me = m / E.Me,
+            re = r / E.Re;
+          let c = me > CFG.ice[1] ? "gas" : me > CFG.mini[1] ? "ice" : "mini";
+          if (c === "ice" && re > CFG.puffyR) c = "gas";
+          const note =
+            c === "mini" && (me < CFG.mini[0] || re < CFG.miniMinR)
+              ? "Outside the envelope range. Treated as a mini-Neptune."
+              : "";
+          return {
+            c,
+            note,
+            name: { gas: "Gas giant", ice: "Ice giant", mini: "Mini-Neptune" }[
+              c
+            ],
+          };
+        }
+        // Sudarsky, Burrows and Hubeny 2000 classes by effective temperature. Class V needs Roche-hot silicate clouds above 1400 K.
+        const SUD = [
+          ["I", 150, "ammonia clouds"],
+          ["II", 250, "water clouds"],
+          ["III", 800, "cloudless, Rayleigh blue"],
+          ["IV", 1400, "alkali metal absorbers"],
+          ["V", Infinity, "silicate clouds"],
+        ];
+        const sudarsky = (T) => SUD.find((c) => T < c[1]);
+        function subtype(T) {
+          return CFG.sub.find((s) => T < s[1])[0];
+        }
+
+        // Visible-atmosphere condensate test near 1 bar
+        function condensates(T) {
+          const hit = CFG.cond.filter(
+            (c) => T < c[1] && T >= CFG.win[0] * c[1],
+          );
+          return { hit, top: hit[0] || null };
+        }
+        // Colour anchors by temperature: [T, zone, belt, accent, storm], sRGB 0 to 1
+        const COLD = [
+          // indexed by equilibrium temperature, methane absorption
+          [
+            15,
+            [0.94, 0.96, 0.98],
+            [0.86, 0.9, 0.95],
+            [0.97, 0.98, 1],
+            [0.62, 0.7, 0.85],
+          ],
+          [
+            30,
+            [0.8, 0.88, 0.95],
+            [0.68, 0.78, 0.9],
+            [0.9, 0.95, 0.99],
+            [0.4, 0.52, 0.75],
+          ],
+          [
+            46,
+            [0.52, 0.7, 0.88],
+            [0.43, 0.6, 0.82],
+            [0.8, 0.9, 0.98],
+            [0.18, 0.28, 0.58],
+          ],
+          [
+            60,
+            [0.66, 0.82, 0.88],
+            [0.55, 0.73, 0.84],
+            [0.82, 0.92, 0.95],
+            [0.42, 0.6, 0.78],
+          ],
+          [
+            90,
+            [0.7, 0.82, 0.8],
+            [0.6, 0.74, 0.76],
+            [0.82, 0.9, 0.88],
+            [0.5, 0.66, 0.7],
+          ],
+        ];
+        const WARM = [
+          // indexed by effective temperature
+          [
+            95,
+            [0.94, 0.89, 0.76],
+            [0.82, 0.72, 0.54],
+            [0.86, 0.76, 0.56],
+            [0.7, 0.46, 0.3],
+          ],
+          [
+            125,
+            [0.93, 0.89, 0.8],
+            [0.58, 0.4, 0.28],
+            [0.74, 0.56, 0.38],
+            [0.72, 0.36, 0.22],
+          ],
+          [
+            155,
+            [0.9, 0.86, 0.76],
+            [0.64, 0.5, 0.36],
+            [0.78, 0.66, 0.46],
+            [0.62, 0.36, 0.26],
+          ],
+          [
+            200,
+            [0.86, 0.84, 0.68],
+            [0.62, 0.55, 0.3],
+            [0.97, 0.96, 0.92],
+            [0.72, 0.62, 0.4],
+          ],
+          [
+            260,
+            [0.82, 0.72, 0.42],
+            [0.62, 0.5, 0.22],
+            [0.96, 0.94, 0.86],
+            [0.55, 0.42, 0.18],
+          ],
+          [
+            350,
+            [0.76, 0.62, 0.28],
+            [0.58, 0.42, 0.13],
+            [0.92, 0.86, 0.7],
+            [0.45, 0.32, 0.1],
+          ],
+          [
+            500,
+            [0.7, 0.54, 0.22],
+            [0.5, 0.34, 0.11],
+            [0.8, 0.7, 0.46],
+            [0.35, 0.24, 0.08],
+          ],
+          [
+            700,
+            [0.5, 0.36, 0.18],
+            [0.3, 0.22, 0.12],
+            [0.42, 0.38, 0.38],
+            [0.16, 0.12, 0.08],
+          ],
+          [
+            1000,
+            [0.3, 0.21, 0.17],
+            [0.14, 0.11, 0.11],
+            [0.26, 0.28, 0.42],
+            [0.08, 0.07, 0.08],
+          ],
+          [
+            1500,
+            [0.4, 0.22, 0.15],
+            [0.19, 0.11, 0.09],
+            [0.34, 0.22, 0.18],
+            [0.1, 0.06, 0.05],
+          ],
+          [
+            2500,
+            [0.62, 0.28, 0.12],
+            [0.3, 0.12, 0.07],
+            [0.46, 0.22, 0.12],
+            [0.12, 0.05, 0.04],
+          ],
+        ];
+        const RAYL = [
+          // cloudless Rayleigh gradient with absorber darkening
+          [
+            100,
+            [0.38, 0.58, 0.9],
+            [0.16, 0.3, 0.7],
+            [0.5, 0.7, 0.95],
+            [0.1, 0.2, 0.5],
+          ],
+          [
+            800,
+            [0.3, 0.46, 0.8],
+            [0.12, 0.22, 0.58],
+            [0.4, 0.55, 0.85],
+            [0.08, 0.15, 0.4],
+          ],
+          [
+            1300,
+            [0.2, 0.26, 0.45],
+            [0.09, 0.11, 0.22],
+            [0.3, 0.3, 0.4],
+            [0.06, 0.06, 0.12],
+          ],
+          [
+            2200,
+            [0.11, 0.08, 0.08],
+            [0.05, 0.04, 0.04],
+            [0.2, 0.12, 0.1],
+            [0.04, 0.03, 0.03],
+          ],
+        ];
+
+        // Colour schemes: [zone, belt, accent, storm] targets and a haze tint. Each follows an observed or modelled chromophore.
+        const CS = {
+          tho: {
+            n: "tholin haze",
+            p: [
+              [0.62, 0.42, 0.24],
+              [0.42, 0.26, 0.14],
+              [0.74, 0.54, 0.32],
+              [0.3, 0.16, 0.08],
+            ],
+            h: [0.55, 0.34, 0.16],
+          },
+          sul: {
+            n: "sulfur haze",
+            p: [
+              [0.8, 0.74, 0.36],
+              [0.58, 0.52, 0.22],
+              [0.9, 0.84, 0.5],
+              [0.4, 0.36, 0.12],
+            ],
+            h: [0.78, 0.7, 0.3],
+          },
+          red: {
+            n: "red chromophore",
+            p: [
+              [0.8, 0.58, 0.46],
+              [0.58, 0.3, 0.2],
+              [0.86, 0.66, 0.52],
+              [0.52, 0.16, 0.1],
+            ],
+            h: [0.62, 0.3, 0.18],
+          },
+          amm: {
+            n: "clean ammonia ice",
+            p: [
+              [0.95, 0.92, 0.84],
+              [0.8, 0.74, 0.62],
+              [0.97, 0.95, 0.9],
+              [0.64, 0.56, 0.44],
+            ],
+            h: [0.88, 0.82, 0.66],
+          },
+          wat: {
+            n: "water cloud",
+            p: [
+              [0.96, 0.96, 0.95],
+              [0.82, 0.84, 0.86],
+              [0.98, 0.98, 0.98],
+              [0.62, 0.66, 0.72],
+            ],
+            h: [0.85, 0.88, 0.92],
+          },
+          ray: {
+            n: "clear Rayleigh scattering",
+            p: [
+              [0.58, 0.74, 0.92],
+              [0.38, 0.56, 0.84],
+              [0.76, 0.86, 0.96],
+              [0.2, 0.32, 0.62],
+            ],
+            h: [0.5, 0.66, 0.92],
+          },
+          cob: {
+            n: "MgSiO3 haze",
+            p: [
+              [0.22, 0.32, 0.72],
+              [0.12, 0.18, 0.52],
+              [0.34, 0.44, 0.8],
+              [0.06, 0.09, 0.3],
+            ],
+            h: [0.24, 0.36, 0.8],
+          },
+          cya: {
+            n: "methane absorption",
+            p: [
+              [0.54, 0.8, 0.8],
+              [0.38, 0.66, 0.7],
+              [0.76, 0.92, 0.9],
+              [0.22, 0.46, 0.54],
+            ],
+            h: [0.6, 0.82, 0.8],
+          },
+          sil: {
+            n: "silicate dust",
+            p: [
+              [0.72, 0.64, 0.54],
+              [0.5, 0.44, 0.38],
+              [0.82, 0.76, 0.66],
+              [0.3, 0.26, 0.22],
+            ],
+            h: [0.66, 0.58, 0.48],
+          },
+          soo: {
+            n: "carbon soot",
+            p: [
+              [0.24, 0.2, 0.18],
+              [0.12, 0.1, 0.09],
+              [0.32, 0.27, 0.24],
+              [0.05, 0.04, 0.04],
+            ],
+            h: [0.2, 0.16, 0.13],
+          },
+        };
+        const BDPAL = [
+          // brown dwarf visible colour by effective temperature, estimated: warm brown to dark magenta to near black
+          [
+            250,
+            [0.11, 0.08, 0.12],
+            [0.05, 0.04, 0.07],
+            [0.18, 0.13, 0.2],
+            [0.02, 0.02, 0.04],
+          ],
+          [
+            450,
+            [0.17, 0.1, 0.17],
+            [0.08, 0.05, 0.1],
+            [0.26, 0.16, 0.26],
+            [0.03, 0.02, 0.05],
+          ],
+          [
+            700,
+            [0.27, 0.13, 0.22],
+            [0.12, 0.06, 0.12],
+            [0.36, 0.2, 0.3],
+            [0.04, 0.02, 0.05],
+          ],
+          [
+            1000,
+            [0.36, 0.17, 0.24],
+            [0.17, 0.08, 0.14],
+            [0.46, 0.26, 0.34],
+            [0.06, 0.03, 0.06],
+          ],
+          [
+            1300,
+            [0.42, 0.21, 0.2],
+            [0.2, 0.1, 0.1],
+            [0.52, 0.3, 0.26],
+            [0.07, 0.04, 0.04],
+          ],
+          [
+            1700,
+            [0.5, 0.24, 0.14],
+            [0.26, 0.12, 0.08],
+            [0.6, 0.34, 0.2],
+            [0.09, 0.05, 0.03],
+          ],
+          [
+            2300,
+            [0.6, 0.3, 0.14],
+            [0.3, 0.14, 0.07],
+            [0.7, 0.42, 0.22],
+            [0.1, 0.05, 0.03],
+          ],
+          [
+            3000,
+            [0.7, 0.38, 0.16],
+            [0.38, 0.18, 0.08],
+            [0.8, 0.52, 0.26],
+            [0.12, 0.06, 0.03],
+          ],
+        ];
+        const bdSpec = (T) =>
+          T >= 2300
+            ? "late-M spectrum"
+            : T >= 1400
+              ? "L dwarf"
+              : T >= 1200
+                ? "L/T transition"
+                : T >= 500
+                  ? "T dwarf"
+                  : "Y dwarf";
+        // Cloud decks by Teff (Morley et al. 2012, 2014)
+        function bdClouds(T) {
+          if (T > 2400) return { hit: [], top: null };
+          if (T >= 1400)
+            return { hit: ["silicate", "iron"], top: ["silicate and iron"] };
+          if (T >= 1200)
+            return {
+              hit: ["silicate", "iron", "Na2S"],
+              top: ["patchy silicate and iron"],
+            };
+          if (T >= 900) return { hit: ["Na2S", "MnS"], top: ["thin sulfides"] };
+          if (T >= 600)
+            return {
+              hit: ["Na2S", "MnS", "Cr", "ZnS", "KCl"],
+              top: ["sodium sulfide"],
+            };
+          if (T >= 350)
+            return {
+              hit: ["Na2S", "ZnS", "KCl"],
+              top: ["sulfides and chlorides"],
+            };
+          return { hit: ["water"], top: ["water ice"] };
+        }
+        const mix3 = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+
+        // Smooth blend between anchor rows
+        function rowAt(tab, x) {
+          if (x <= tab[0][0]) return tab[0].slice(1);
+          for (let i = 1; i < tab.length; i++) {
+            if (x <= tab[i][0]) {
+              const t = sstep(tab[i - 1][0], tab[i][0], x);
+              return [1, 2, 3, 4].map((k) => mix3(tab[i - 1][k], tab[i][k], t));
+            }
+          }
+          return tab[tab.length - 1].slice(1);
+        }
+
+        // Expected geometric albedo by temperature, tones shift away from it
+        function refAlbedo(T) {
+          return T < 250
+            ? 0.5 + 0.25 * (1 - sstep(20, 40, T))
+            : T < 500
+              ? 0.5 - 0.2 * sstep(250, 500, T)
+              : T < 1000
+                ? 0.3 - 0.2 * sstep(500, 1000, T)
+                : 0.1 -
+                  0.04 * sstep(1000, 1500, T) +
+                  0.12 * sstep(900, 1300, T) * (1 - sstep(1700, 2100, T));
+        }
+        function shiftAlb(c, k) {
+          return c.map((x) =>
+            clamp(k > 0 ? x + k * (1 - x) * 1.2 : x * (1 + k * 1.6), 0, 1),
+          );
+        }
+
+        // FNV hash and mulberry32 so one seed string gives one map
+        function seedNums(s) {
+          let h = 2166136261;
+          for (const ch of s)
+            h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+          const r = () => {
+            h = (h + 0x6d2b79f5) >>> 0;
+            let t = Math.imul(h ^ (h >>> 15), 1 | h);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+          return [0, 0, 0, 0, 0, 0].map(() => r() * 60 + 3);
+        }
+
+        // Turn physical values into shader inputs and a status line
+        // Compact climate model. It has four parts. First, an analytic radiative-convective profile (Guillot 2010). Second, condensation
+        // levels that move with metallicity (Clausius-Clapeyron, anchored to the solar-composition temperatures in CFG.cond). Third,
+        // condensation-inhibited convection (Leconte et al. 2017): moist convection stops when the vapour mass fraction beats
+        // q_crit = RT / (varpi M_v L). Fourth, a jet scaling from the radiative response of the weather layer, U ~ sqrt(F cp / (4 sigma T^3)),
+        // which is anchored to Jupiter, Saturn and Neptune. Irradiated planets use a day-night thermal wind (Showman and Polvani 2011).
+        const SIGMA = 5.670374e-8;
+        const VAPOUR = [
+          // name, latent heat J/kg, molar mass kg/mol, solar mass mixing ratio, T at 1 bar for solar abundance, L/R in K, critical T in K
+          ["methane", 5.5e5, 0.016, 3.2e-3, 80, 1060, 190],
+          ["ammonia", 1.37e6, 0.017, 8.5e-4, 140, 2800, 405],
+          ["ammonium hydrosulfide", 1.5e6, 0.051, 1.8e-3, 215, 9200, 400],
+          ["water", 2.5e6, 0.018, 4.5e-3, 255, 5400, 647],
+        ];
+        function tpProfile(tint, teq, g, kap, gam, nab) {
+          const pts = [];
+          for (let i = 0; i < 140; i++) {
+            // Opacity grows with pressure (collision-induced absorption), so deep layers turn convective
+            const P = Math.pow(10, -4 + (8 * i) / 139),
+              tau = ((kap * P * 1e5) / g) * (1 + P / 4),
+              e = Math.exp(-gam * tau * 1.7321);
+            const t4 =
+              0.75 * tint ** 4 * (2 / 3 + tau) +
+              0.75 *
+                teq ** 4 *
+                (2 / 3 +
+                  1 / (gam * 1.7321) +
+                  (gam / 1.7321 - 1 / (gam * 1.7321)) * e);
+            pts.push({ P, T: Math.sqrt(Math.sqrt(t4)) });
+          }
+          // The convective zone starts where the radiative gradient first beats the adiabat, and follows the adiabat below
+          let ic = pts.length;
+          for (let i = 1; i < pts.length; i++)
+            if (
+              Math.log(pts[i].T / pts[i - 1].T) /
+                Math.log(pts[i].P / pts[i - 1].P) >
+              nab
+            ) {
+              ic = i;
+              break;
+            }
+          for (let i = ic; i < pts.length; i++)
+            pts[i].T = pts[ic - 1].T * Math.pow(pts[i].P / pts[ic - 1].P, nab);
+          return { pts, pc: ic < pts.length ? pts[ic - 1].P : null };
+        }
+        function tAt(pf, P) {
+          const f = ((Math.log10(P) + 4) / 8) * 139,
+            i = clamp(Math.floor(f), 0, 138),
+            w = clamp(f - i, 0, 1);
+          return pf.pts[i].T * (1 - w) + pf.pts[i + 1].T * w;
+        }
+        // Cloud cover from condensation. A species forms clouds where the local temperature profile falls under its condensation curve.
+        // The curves are Clausius-Clapeyron fits, T = 1 / (1/T0 - ln(P Z) / LR) with Z the metal enhancement. The warm species use
+        // approximate 1 bar temperatures from the sequence in Morley et al. 2012 and Parmentier et al. 2016 (my rounded values).
+        const CLOUDSP = [
+          ["iron and corundum", 2050, 4.6e4],
+          ["silicate", 1750, 4.0e4],
+          ["manganese sulfide", 1230, 3.3e4],
+          ["sodium sulfide", 1050, 3.0e4],
+          ["potassium chloride and zinc sulfide", 800, 2.6e4],
+          ...VAPOUR.map((v) => [v[0], v[4], v[5]]),
+        ];
+        // Cover of one air column: 0 when every curve lies below the profile at the photosphere levels, 1 when a curve lies well above it
+        function colCover(pf, m) {
+          let best = -1e9,
+            name = "";
+          for (const [n, T0, LR] of CLOUDSP)
+            for (const P of [0.3, 1, 3]) {
+              const a = 1 / T0 - Math.log(P * m) / LR,
+                tc = a > 1 / 2400 ? 1 / a : 2400,
+                mg = (tc - tAt(pf, P)) / Math.max(30, 0.08 * tc);
+              if (mg > best) {
+                best = mg;
+                name = n;
+              }
+            }
+          return { cov: sstep(-1, 3, best), name };
+        }
+        const climRef = {};
+        function climBuild(tint, teq, g, mu, m, bd) {
+          const nab = 0.29,
+            kap = 1e-3 * Math.pow(clamp(m, 0.3, 50), 0.5),
+            gam = 0.4 + 1.6 * sstep(2000, 2600, teq);
+          const pf = tpProfile(tint, teq, g, kap, gam, nab),
+            t1 = tAt(pf, 1),
+            rs = 8314 / mu,
+            cp = rs / nab;
+          // Moist convection: the strongest vapour whose cloud base lies inside the convective zone
+          const bases = [];
+          let act = 0,
+            dom = null;
+          if (!bd)
+            for (const [n, L, Mv, q0, T0, LR, Tk] of VAPOUR) {
+              const tc = (P) => {
+                const a = 1 / T0 - Math.log(P * m) / LR;
+                return a > 1 / Tk ? 1 / a : Tk;
+              };
+              let pb = null;
+              for (let i = pf.pts.length - 1; i >= 0; i--)
+                if (pf.pts[i].T < tc(pf.pts[i].P)) {
+                  pb = pf.pts[i];
+                  break;
+                }
+              if (!pb || pb.P > 300 || pb.T >= Tk) continue;
+              const q = Math.min(q0 * m, 0.5),
+                vp = (Mv - mu / 1000) / Mv,
+                qc = rs * 0 + (8.314 * pb.T) / (vp * Mv * L);
+              const inh = q > qc,
+                inCz = pf.pc != null && pb.P >= pf.pc;
+              const a = inCz
+                ? clamp((L * q) / (cp * pb.T) / 0.009, 0, 1.6) * (inh ? 0.3 : 1)
+                : 0;
+              bases.push({ n, P: pb.P, T: pb.T, q, qc, inh, a });
+              if (a > act) {
+                act = a;
+                dom = n;
+              }
+            }
+          return {
+            pf,
+            t1,
+            rs,
+            cp,
+            nab,
+            bases,
+            act,
+            dom,
+            idx: (tint * tint) / Math.pow(t1, 1.5) / Math.sqrt(mu),
+          };
+        }
+        function climRefGet(k) {
+          if (!climRef[k]) {
+            const r = {
+              J: [100, 110, 24.8, 3],
+              S: [78, 81, 10.4, 10],
+              N: [53, 46, 11.2, 55],
+            }[k];
+            climRef[k] = climBuild(r[0], r[1], r[2], 2.3, r[3], false);
+          }
+          return climRef[k];
+        }
+        function climate(d, cls, Te, bd, g, U0, om) {
+          const mu = bd ? 2.3 : CFG.mu[cls.c],
+            m = metEnh(d);
+          const C = climBuild(
+            bd ? Te : Math.max(d.pi, 28),
+            bd ? 0 : d.pt,
+            g,
+            mu,
+            m,
+            bd,
+          );
+          const J = climRefGet("J"),
+            S = climRefGet("S"),
+            N = climRefGet("N");
+          const actN = bd ? 1 : C.act / J.act;
+          // Jet speed relative to the nearest Solar System analogue
+          const refIdx =
+            cls.c === "gas"
+              ? Math.exp(
+                  Math.log(S.idx) +
+                    (Math.log(J.idx) - Math.log(S.idx)) * sstep(90, 125, Te),
+                )
+              : N.idx;
+          let um = bd
+            ? 1
+            : clamp(C.idx / refIdx, cls.c === "gas" ? 0.7 : 0.8, 1.5);
+          // Hot irradiated planets: a day-night thermal wind sets the speed, limited by the radiative time at 0.1 bar
+          let uth = 0;
+          if (!bd && Te > 900) {
+            const T = tAt(C.pf, 0.1),
+              tr = (1e4 * C.cp) / (g * 4 * SIGMA * T ** 3);
+            uth = U0;
+            for (let i = 0; i < 4; i++)
+              uth = Math.sqrt((C.rs * T) / (1 + (tr * uth) / (d.pr * 1)));
+            um =
+              um * (1 - sstep(900, 1800, Te)) +
+              clamp(uth / U0, 0.6, 1.6) * sstep(900, 1800, Te);
+          }
+          // Brown dwarfs: patchy clouds appear where the silicate cloud base sits near the photosphere (Showman and Kaspi 2013, Tremblin 2016)
+          let patch = 0,
+            pph = 0,
+            pbs = 0;
+          if (bd) {
+            pph = (2 * g) / (3 * 1e-3 * Math.pow(clamp(m, 0.3, 50), 0.5)) / 1e5;
+            const LR = 4.0e4,
+              T0 = 1750,
+              tc = (P) => 1 / (1 / T0 - Math.log(P) / LR);
+            let pb = null;
+            for (let i = C.pf.pts.length - 1; i >= 0; i--)
+              if (C.pf.pts[i].T < tc(C.pf.pts[i].P)) {
+                pb = C.pf.pts[i];
+                break;
+              }
+            pbs = pb ? pb.P : 0;
+            patch = pb ? Math.exp(-Math.pow(Math.log(pb.P / pph) / 2, 2)) : 0;
+          }
+          // Rossby deformation radius at 45 degrees from the stratification near 1 bar
+          const i1 = clamp(Math.round(((0 + 4) / 8) * 139), 1, 138),
+            gr =
+              Math.log(C.pf.pts[i1 + 1].T / C.pf.pts[i1 - 1].T) /
+              Math.log(C.pf.pts[i1 + 1].P / C.pf.pts[i1 - 1].P);
+          const N2 = Math.max(
+              ((g * g) / (C.cp * C.t1)) * (1 - gr / C.nab),
+              1e-6,
+            ),
+            H = (C.rs * C.t1) / g;
+          const ld = (Math.sqrt(N2) * H) / (2 * om * Math.SQRT1_2);
+          return { ...C, actN, um, uth, patch, pph, pbs, ld, m };
+        }
+        function makeParams(d, seed) {
+          // Orbit position (optional orbital parameters only): distance sets the heating now, and the season sets which hemisphere is in summer
+          let sea = 0,
+            phaseTxt = "",
+            shl = 0,
+            shi = 0,
+            shg = 0,
+            shTxt = "";
+          // Periapsis shockwave (Langton and Laughlin 2008, Lewis 2017). Strength follows the heating jump and how fast it happens.
+          // The front is born at the east terminator at periapsis, runs east at the sound speed and dies off over a few laps.
+          if (d.op && d.pe > 0.05 && d.pq != null && d.pa && d.pp && !d.tl) {
+            const e = d.pe,
+              t0 = d.pt;
+            const tPeri =
+                t0 * Math.pow(1 - e, -0.5) * Math.pow(1 - e * e, 0.125),
+              tApo = t0 * Math.pow(1 + e, -0.5) * Math.pow(1 - e * e, 0.125);
+            const n = (2 * Math.PI) / d.pp,
+              tPass = Math.pow(1 - e, 1.5) / (n * Math.sqrt(1 + e));
+            const fast = 1 / (1 + (tPass / 86400) ** 2);
+            const full =
+              sstep(80, 700, tPeri - tApo) *
+              (0.35 + 0.65 * sstep(400, 1800, tPeri)) *
+              fast;
+            const cs = Math.sqrt(1.4 * 3646 * tPeri),
+              lap = (2 * Math.PI * d.pr) / cs,
+              tau = Math.max(1.5 * lap, 21600);
+            const M = d.pq,
+              tt =
+                (((((M + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) %
+                  (2 * Math.PI)) -
+                  Math.PI) /
+                n;
+            const kv = kepler(M, e, 1),
+              fl = ((1 + e * Math.cos(kv.nu)) / (1 + e)) ** 2;
+            const env = tt < 0 ? fl ** 6 : Math.exp(-tt / tau);
+            shi = full * env;
+            shg = sstep(1100, 2200, tPeri);
+            shl = Math.PI / 2 + (cs / d.pr) * Math.max(tt, 0);
+            if (full > 0.02)
+              shTxt = `Periapsis shockwave: strength ${fmt(full)} at periapsis (${fmt(tPeri)} K there, ${fmt(tApo)} K at apoapsis), lap time ${fmt(lap / 3600)} h, ${shi > 0.02 ? "visible now at strength " + fmt(shi) : "not visible at this orbit position"}.`;
+          }
+          if (d.op && d.pq != null && d.pa) {
+            const e = d.pe || 0,
+              kp = kepler(d.pq, e, 1);
+            const pt =
+              d.pt * Math.pow(1 / kp.r, 0.5) * Math.pow(1 - e * e, 0.125);
+            sea = d.tl
+              ? 0
+              : Math.sin(d.po || 0) *
+                Math.sin(kp.nu + (d.pg || 0) - (d.pn || 0));
+            phaseTxt = ` Orbit position: mean anomaly ${fmt((d.pq * 180) / Math.PI)} deg, distance ${fmt((kp.r * d.pa) / AU)} AU, equilibrium T ${fmt(pt)} K here.`;
+            d = { ...d, pt };
+          }
+          const Te = Math.pow(d.pt ** 4 + d.pi ** 4, 0.25);
+          const bd = !!(d.bd || d.bdp),
+            mjb = d.pm / E.Mj;
+          const cls = bd
+            ? {
+                c: "gas",
+                note: "",
+                name:
+                  mjb < BD.dLim
+                    ? "Sub-brown dwarf"
+                    : mjb <= BD.hLim
+                      ? "Brown dwarf"
+                      : "Low-mass star",
+              }
+            : classify(d.pm, d.pr);
+          const sub = bd ? bdSpec(Te) : subtype(Te);
+          // Below 350 K water clouds form and the object looks like a cold giant, so it keeps the planet look
+          const bdx = bd && Te >= 350;
+          const g = (G * d.pm) / d.pr ** 2;
+          const cd = bd ? bdClouds(Te) : condensates(Te);
+          const cloudless0 = bd ? Te > 2400 : !cd.top;
+          let cloudless = cloudless0;
+          // Super-puffs have densities under 0.3 g/cm3 and masses under 30 Earth masses. Their flat transmission spectra point to
+          // haze or dust at microbar pressures (Libby-Roberts et al. 2020, JWST Kepler-51d in 2025).
+          // Haze needs cool air, so the effect fades out between 800 and 1100 K, and with mass between 30 and 100 Earth masses.
+          const rho = d.pm / ((4 / 3) * Math.PI * d.pr ** 3) / 1000;
+          const puff = bd
+            ? 0
+            : sstep(0.5, 0.15, rho) *
+              (1 - sstep(800, 1100, Te)) *
+              (1 - sstep(30 * E.Me, 100 * E.Me, d.pm));
+          const prot = d.pw / 3600;
+          const om = (2 * Math.PI) / d.pw;
+          // Brown dwarf jets: Showman and Kaspi 2013 predict 10 to 300 m/s. Luhman 16 light curves suggest faster, so the top of that range is used and it grows with Teff.
+          const U0 = bd
+            ? 150 + 150 * sstep(900, 1800, Te)
+            : (CFG.wind[cls.c] +
+                (cls.c === "gas" ? 100 * (1 - sstep(90, 125, Te)) : 0)) *
+              (1 + 20 * sstep(900, 1800, Te));
+          // The climate model scales the calibrated jet speed and sets how much moist convection feeds storms
+          const cl = climate(d, cls, Te, bd, g, U0, om);
+          const U = U0 * cl.um;
+          // Cloud cover. Brown dwarfs thin out where the cloud base nears the photosphere (Marley et al. 2010). Cool giants keep full decks only
+          // while moist convection feeds them. Tidally locked planets compare a warm day column with a cold night column (Parmentier et al. 2016).
+          let cvM = 1,
+            cvD = 1,
+            cvN = 1,
+            cvName = "",
+            nightCloud = false;
+          {
+            const rg = colCover(cl.pf, cl.m);
+            cvName = rg.name;
+            if (bd)
+              cvM = cloudless0
+                ? 0
+                : clamp(rg.cov, 0.3, 1) * (1 - 0.55 * cl.patch);
+            else if (!cloudless0)
+              // Volatile decks need moist convection to stay full. Mineral and salt clouds do not.
+              cvM =
+                clamp(rg.cov, 0.45, 1) *
+                (VAPOUR.some((v) => v[0] === rg.name)
+                  ? 0.65 + 0.35 * clamp(cl.actN, 0, 1)
+                  : 1);
+            else cvM = 0;
+            if (!bd && d.tl && d.pt) {
+              const kap = 1e-3 * Math.pow(clamp(cl.m, 0.3, 50), 0.5),
+                tint = Math.max(d.pi, 28),
+                gam = 0.4 + 1.6 * sstep(2000, 2600, d.pt),
+                // Night side keeps 0.84 of Teq for cool planets, falling to 0.5 for ultra hot ones. The day side runs 12 percent above Teq.
+                tn = (0.84 - 0.34 * sstep(1200, 2600, d.pt)) * d.pt,
+                pD = tpProfile(tint, 1.12 * d.pt, g, kap, gam, 0.29),
+                pN = tpProfile(tint, tn, g, kap, gam, 0.29),
+                rd = colCover(pD, cl.m),
+                rn = colCover(pN, cl.m);
+              cvD = rd.cov;
+              cvN = rn.cov;
+              cvName = rn.name;
+              // Cold night sides almost always hold clouds, but some planets stay clear. The chance rises with heat, and the seed decides.
+              const clr = 0.2 + 0.6 * sstep(1800, 3000, d.pt),
+                roll = (seedNums("tl" + seed)[0] - 3) / 60;
+              nightCloud = cloudless0 && cvN > 0.25 && roll >= clr;
+              // Clouds on the night side keep the planet out of the cloudless class, even when the average Te sits above the curves
+              if (nightCloud) cloudless = false;
+            }
+          }
+          const nbRaw = Math.sqrt((2 * om * d.pr) / U);
+          const tl = !!d.tl;
+          const k = bd ? 0 : d.ag - refAlbedo(Te);
+          // Silicate clouds reflect at optical wavelengths between about 950 and 1900 K
+          const sil =
+            cloudless || bd
+              ? 0
+              : sstep(900, 1300, Te) * (1 - sstep(1700, 2100, Te));
+          const so = seedNums(seed),
+            so0 = so[0];
+          // Palette
+          // Stellar ultraviolet dose over the star's age, relative to the Sun at Earth. Saturated for tsat, then a t^-0.65 decay (Johnstone et al. 2021 FGK fits).
+          // Cool stars stay saturated longer. The tsat values for K and M stars are estimates.
+          let uvR = null;
+          if (!bd && d.sg && d.sl && d.pa && d.st) {
+            const ts =
+              d.st >= 5200
+                ? 0.1
+                : d.st >= 3700
+                  ? 0.1 * Math.pow(10, (5200 - d.st) / 1500)
+                  : d.st >= 3000
+                    ? 1 + (3 * (3700 - d.st)) / 700
+                    : 4;
+            const cum = (t, t0) =>
+              t > t0 ? t0 * (1 + (Math.pow(t / t0, 0.35) - 1) / 0.35) : t;
+            uvR =
+              ((d.sl / E.Ls / (d.pa / AU) ** 2) * cum(d.sg / 3.15576e16, ts)) /
+              cum(4.6, 0.1);
+          }
+          let pal;
+          if (nightCloud) {
+            // Condensate clouds of a hot planet's night side: pale grey for silicates, darker for iron and corundum, pink grey for sulfides
+            const base = cvName.startsWith("iron")
+              ? [0.62, 0.58, 0.55]
+              : cvName.startsWith("silicate")
+                ? [0.84, 0.8, 0.76]
+                : [0.8, 0.74, 0.74];
+            pal = [
+              base,
+              base.map((x) => x * 0.72),
+              mix3(base, [1, 1, 1], 0.4),
+              base.map((x) => x * 0.5),
+            ];
+          } else if (cloudless) {
+            pal = rowAt(RAYL, Te);
+            // Below about 40 K methane is frozen deep. Clear H2 over a methane cloud gives a pale, nearly featureless disc (Fortney 2016)
+            const fw = 1 - sstep(20, 44, Te);
+            if (fw > 0)
+              pal = pal.map((c, i) => mix3(c, rowAt(COLD, Te)[i], fw));
+          } else {
+            // The tan to turquoise change sits near 82 K. More methane absorbs more red light and moves it up. More ultraviolet makes more
+            // brown haze and moves it down. The shifts are small and stay inside 12 K, with Jupiter, Saturn and the ice giants unchanged.
+            const tc =
+              82.5 +
+              clamp(9 * (d.sz || 0), -8, 8) +
+              (uvR != null ? clamp(-4 * (Math.log10(uvR) + 2), -6, 6) : 0);
+            const cold = rowAt(COLD, d.pt),
+              warm = rowAt(WARM, Math.max(Te, 95)),
+              w = sstep(tc - 12.5, tc + 12.5, Te);
+            pal = cold.map((c, i) => mix3(c, warm[i], w));
+          }
+          // Between 350 and 550 K the palette moves from the cold giant look to the dark T dwarf look
+          if (bd) {
+            const wy = 1 - sstep(350, 550, Te),
+              wr = rowAt(WARM, Math.max(Te, 95));
+            pal = rowAt(BDPAL, Te).map((c, i) => mix3(c, wr[i], wy));
+          }
+          // Colour of the clear gas where clouds are absent. Planets show a Rayleigh blue over dark deep gas, dwarfs a hot dark red-brown.
+          const rayR = rowAt(RAYL, clamp(Te, 40, 2600)),
+            ccol = bd
+              ? mix3(pal[1], [0.1, 0.03, 0.02], 0.45)
+              : mix3(mix3(rayR[0], rayR[1], 0.5), [0.02, 0.025, 0.04], 0.25);
+          let sch = null,
+            str = 0.75,
+            top = "",
+            uvTxt = "";
+          // Chromophores follow the physics, so the same inputs give the same colours. Each species has a temperature window,
+          // the windows blend by weight, and the seed never changes them. Presets keep their observed colours.
+          if (!bd && !d.pre) {
+            const lt = Math.log10(Te),
+              g = (c, w) => Math.exp(-(((lt - Math.log10(c)) / w) ** 2));
+            const wt = {
+              cya: cloudless ? 0 : g(55, 0.16),
+              ray: cloudless ? 1 : g(45, 0.12) * 0.5 + g(800, 0.2) * 0.4,
+              wat: g(250, 0.18) * (cloudless ? 0 : 1),
+              amm: g(130, 0.14) * (cloudless ? 0 : 1),
+              tho: g(300, 0.45) * (cloudless ? 0.3 : 1),
+              red: g(150, 0.12) * (cloudless ? 0 : 1),
+              sul: g(500, 0.3) * (cloudless ? 0.3 : 1),
+              sil: g(1100, 0.2) * (cloudless ? 0.3 : 1),
+              cob: g(1100, 0.15) * (cloudless ? 1.5 : 0.3),
+              soo: g(2000, 0.3) * (cloudless ? 1 : 0.5),
+            };
+            // JWST and HST cannot separate tholin, soot and sulfur haze in Kepler-51d, so all three grow together
+            for (const k of ["tho", "sul", "soo"]) wt[k] *= 1 + 2 * puff;
+            const keys = Object.keys(wt);
+            // Vertical mixing against the mixing length estimate. Strong mixing lifts phosphine toward the UV, so red grows.
+            const dK = d.pk && !d.pkd ? Math.log10(d.pk / kzzEst(d)) : 0;
+            wt.red *= clamp(Math.pow(10, 0.25 * dK), 0.3, 3);
+            const tot = keys.reduce((a, k) => a + wt[k], 0);
+            if (tot > 0.05) {
+              const sh = (k) => wt[k] / tot;
+              const mixp = [0, 1, 2, 3].map((i) =>
+                [0, 1, 2].map((j) =>
+                  keys.reduce((a, k) => a + sh(k) * CS[k].p[i][j], 0),
+                ),
+              );
+              const hz2 = [0, 1, 2].map((j) =>
+                keys.reduce((a, k) => a + sh(k) * CS[k].h[j], 0),
+              );
+              sch = { p: mixp, h: hz2 };
+              // Photochemical hazes need ultraviolet. Cool stars give less, hot stars more. Isolated and unknown stars count as Sun-like.
+              let uv = d.st ? sstep(3000, 6500, d.st) : 1;
+              if (uvR != null) {
+                uv = sstep(-2.5, 1.5, Math.log10(uvR));
+                uvTxt = `Stellar ultraviolet dose over the star's age: about ${+uvR.toPrecision(2)} times the Sun's dose at Earth.`;
+              }
+              str = clamp(
+                (0.12 + 0.2 * uv) * clamp(1 + 0.15 * dK, 0.6, 1.5) +
+                  0.25 * puff,
+                0,
+                0.7,
+              );
+              top = keys
+                .sort((a, c) => wt[c] - wt[a])
+                .slice(0, 2)
+                .map((k) => `${CS[k].n} ${Math.round(100 * sh(k))} percent`)
+                .join(", ");
+            }
+          }
+          // Star [Fe/H] shifts the planet metallicity by dz dex. More metals add opacity and lower the albedo (Cahoy et al. 2010),
+          // and more carbon, sulfur and nitrogen feed the chromophores.
+          const dz = bd ? 0.5 * (d.bz || 0) : 0.3 * (d.sz || 0);
+          if (dz) {
+            const br = 1 - (cloudless ? 0.6 : 0.35) * dz;
+            pal = pal.map((c) => c.map((x) => clamp(x * br, 0, 1)));
+            // Metal-rich dwarfs look redder and metal-poor ones bluer, because metals absorb at short wavelengths
+            if (bd)
+              pal = pal.map((c) => [
+                clamp(c[0] * (1 + 0.15 * dz), 0, 1),
+                c[1],
+                clamp(c[2] * (1 - 0.15 * dz), 0, 1),
+              ]);
+            str = clamp(str * Math.pow(10, dz), 0, 0.7);
+          }
+          // Keep each palette row's own contrast and move its hue toward the scheme
+          if (sch) pal = pal.map((c, i) => mix3(c, sch.p[i], str));
+          // Thick high haze washes out the contrast between zones and belts
+          if (puff)
+            pal = [
+              pal[0],
+              mix3(pal[1], pal[0], 0.7 * puff),
+              pal[2],
+              mix3(pal[3], pal[0], 0.7 * puff),
+            ];
+          pal = pal.map((c) =>
+            shiftAlb(c, k * (1 - 0.5 * sstep(400, 800, Te))),
+          );
+          pal = pal.map((c) => mix3(c, [0.86, 0.82, 0.76], 0.3 * sil));
+          // Polar tint: desaturated and cooler, as in Juno and Cassini polar views
+          const avg = mix3(pal[0], pal[1], 0.5),
+            gy = 0.3 * avg[0] + 0.59 * avg[1] + 0.11 * avg[2];
+          let cp = mix3([gy, gy, gy], avg, 0.4).map((x) => x * 0.92);
+          if (!bdx)
+            cp = mix3(
+              cp,
+              [cp[0] - 0.02, cp[1] + 0.03, cp[2] + 0.07],
+              1 - sstep(300, 600, Te),
+            );
+          if (cls.c === "gas" && Te < 150)
+            cp = mix3(cp, [0.55, 0.65, 0.68], 0.45 * (1 - sstep(125, 150, Te)));
+          if (cls.c !== "gas" || cloudless) cp = mix3(cp, avg, 0.6);
+          cp = cp.map((x) => clamp(x, 0, 1));
+          // Haze: tint by composition, depth by gravity, temperature, weak internal heat, excess albedo
+          let tint =
+            Te < 150
+              ? [0.55, 0.38, 0.2]
+              : Te < 250
+                ? mix3(
+                    [0.55, 0.38, 0.2],
+                    [0.85, 0.75, 0.35],
+                    sstep(150, 250, Te),
+                  )
+                : mix3(
+                    [0.85, 0.75, 0.35],
+                    [0.3, 0.45, 0.95],
+                    sstep(450, 800, Te) * clamp(0.3 + 3 * k, 0, 1),
+                  );
+          let tau =
+            (Te < 150 ? 0.2 : 0.3) *
+            Math.sqrt(24.8 / g) *
+            (0.7 + 0.6 * sstep(100, 600, Te));
+          if (cls.c === "gas" && Te < 125)
+            tau *= 1 + 0.8 * (1 - sstep(90, 125, Te));
+          if (cls.c === "ice" && Te < 150) tau *= 0.6;
+          if (Te < 150) tau *= 1 + 0.5 * (1 - clamp(d.pi / 50, 0, 1));
+          tau *= 1 + 4 * Math.max(k, 0) * sstep(400, 800, Te);
+          // Methane photolysis hazes dominate below about 950 K and mask the clouds beneath
+          // Sub-Neptunes haze most near 600 K and clear up below 400 K and above 800 K
+          const soot =
+            cls.c === "mini"
+              ? sstep(350, 550, Te) * (1 - sstep(700, 950, Te))
+              : sstep(250, 450, Te) * (1 - sstep(850, 1000, Te));
+          tau *= 1 + (cls.c === "mini" ? 2.2 : 0.8) * soot;
+          tau *= 1 - sstep(1500, 1800, Te);
+          if (cloudless) tau *= 0.5;
+          tau = clamp(tau + 1.2 * puff, 0, 2.5);
+          // Below about 30 K methane has frozen out, so photochemical haze is sparse (Fortney 2016)
+          if (!bdx) tau *= 1 - 0.7 * (1 - sstep(20, 40, Te));
+          tint = mix3(tint, [0.5, 0.34, 0.2], 0.7 * soot);
+          if (sch) tint = mix3(tint, sch.h, (0.6 * str) / 0.75);
+          if (bdx) {
+            tau = 0.15;
+            tint = mix3(pal[2], pal[0], 0.5);
+          }
+          // Thermal glow, orange to deep red
+          const emi = bd
+            ? 1.1 * sstep(700, 1900, Te)
+            : 0.6 * sstep(1100, 2200, Te);
+          // Brown dwarfs glow deep red when cool and orange when warm
+          const em = bd
+            ? mix3(
+                mix3(
+                  [0.5, 0.04, 0.02],
+                  [0.9, 0.22, 0.05],
+                  sstep(800, 1600, Te),
+                ),
+                [1, 0.5, 0.16],
+                sstep(1600, 2800, Te),
+              )
+            : mix3([0.7, 0.1, 0.03], [1, 0.5, 0.12], sstep(1000, 2600, Te));
+          // Rotation regime
+          const reg = tl
+            ? "locked"
+            : prot < 12
+              ? "fast"
+              : prot < 40
+                ? "medium"
+                : "slow";
+          const bw = { fast: 1, medium: 0.75, slow: 0.25, locked: 0 }[reg];
+          const fs = { fast: 1.4, medium: 1, slow: 0.55, locked: 1 }[reg];
+          const nvBase = { gas: 8, ice: 4, mini: 2 }[cls.c];
+          const nvBase2 = { gas: 3, ice: 2, mini: 1 }[cls.c];
+          const nvR = {
+            fast: nvBase2,
+            medium: Math.max(1, nvBase2 - 1),
+            slow: 0,
+            locked: 0,
+          }[reg];
+          // Gas giants whose moist convection is shut off have no storms to merge into large vortices
+          const nv =
+            bdx ||
+            (cls.c === "gas" && Te < 110) ||
+            (cls.c === "gas" && cl.actN < 0.2)
+              ? 0
+              : nvR;
+          const cc = { gas: 1, ice: 0.5, mini: 0.4 }[cls.c];
+          let con =
+            cc *
+            Math.max(bw, tl ? 0.5 : 0) *
+            (0.45 + 0.55 * clamp(d.pi / 50, 0, 1));
+          if (cls.c === "mini") con *= 1 - 0.6 * soot;
+          con *= 1 - 0.6 * puff;
+          const mf = bdx ? 1 : 0.3 + 0.7 * clamp(cl.actN, 0, 1);
+          con *= 0.7 + 0.3 * clamp(cl.actN, 0, 1);
+          // Slow rotators with Rossby number near 1 have few, broad bands and a wide tropical zone
+          const ro = 1 / (nbRaw * nbRaw);
+          const sl = tl ? 0 : sstep(0.1, 1, ro);
+          con *= 1 - 0.4 * sl;
+          // Magnetic drag on ultra-hot planets damps the jet and moves the hot spot toward the substellar point
+          const drag = sstep(1800, 2600, Te);
+          const hoff = 0.7 - 0.6 * sstep(1200, 2600, Te);
+          // West dayside cloud crescent (Parmentier 2016, Roman 2021, LTT 9779 b): cold western gas keeps clouds that vanish above about 2300 K.
+          // A high geometric albedo asks for reflective clouds, a low one for thin or dark cover. Cloud colour follows the condensate.
+          const wc = tl
+            ? (1 - sstep(2200, 2900, Te)) *
+              (0.25 + 0.75 * clamp(d.ag / 0.5, 0, 1))
+            : 0;
+          const wb =
+            0.5 + 0.35 * sstep(1000, 1400, Te) * (1 - sstep(2000, 2500, Te));
+          if (cls.c === "gas") con *= 0.75 + 0.25 * sstep(90, 118, Te);
+          // Small-scale detail, oval density and cirrus by class, regime and temperature
+          const dt =
+            cls.c === "gas"
+              ? Te < 500
+                ? 0.3 + 0.7 * sstep(90, 118, Te)
+                : 0.6
+              : cls.c === "ice"
+                ? 0.2 + 0.15 * clamp(d.pi / 50, 0, 1)
+                : 0.4;
+          const ovB = { gas: 0.8, ice: 0.12, mini: 0.1 }[cls.c];
+          // Patchy clouds peak at the L/T transition near 1300 K
+          const ov = bdx
+            ? (0.12 + 0.35 * cl.patch) *
+              { fast: 1, medium: 0.6, slow: 0.2, locked: 0.3 }[reg]
+            : mf *
+              ovB *
+              (cls.c === "gas" ? 0.1 + 0.9 * sstep(90, 118, Te) : 1) *
+              { fast: 1, medium: 0.6, slow: 0.2, locked: 0.3 }[reg] *
+              (Te > 1000 ? 0.3 : 1);
+          const ci =
+            cls.c === "ice"
+              ? 0.45 * (0.4 + 0.6 * clamp(d.pi / 50, 0, 1))
+              : cls.c === "mini"
+                ? 0.6
+                : Te < 150
+                  ? 0.25
+                  : Te < 400
+                    ? 0.6
+                    : Te < 800
+                      ? 0.35
+                      : 0.1;
+          const obl = d.po || 0;
+          const hs = (so0 > 31 ? 1 : -1) * 0.1 * clamp((obl - 0.4) / 0.8, 0, 1);
+          // Polar structure: strong polar jets carry a stationary Rossby wave, weaker ones hold cyclone rings
+          const nbC = clamp(nbRaw, 1.2, 40);
+          const Lb = Math.sqrt((U * d.pr) / (2 * om)),
+            S = U / 60;
+          const hz = (i) => (so[i] * 7.13) % 1;
+          const polyN = (jit) => {
+            const th = (0.8 * Math.PI) / nbC,
+              sg = 0.42 * Lb * jit;
+            return Math.round(
+              d.pr *
+                Math.sin(th) *
+                Math.sqrt((2 * om * Math.sin(th)) / (d.pr * U) + 1 / (sg * sg)),
+            );
+          };
+          const cycN = (jit) =>
+            Math.round(
+              Math.PI /
+                Math.asin(
+                  clamp(
+                    (((1.7 * Lb) / d.pr) * jit) / ((1.3 * Math.PI) / nbC),
+                    0.1,
+                    0.9,
+                  ),
+                ),
+            );
+          let pol = [0, 0, 0, 0];
+          if (
+            !bdx &&
+            cls.c === "gas" &&
+            Te < 500 &&
+            (reg === "fast" || reg === "medium") &&
+            !cloudless
+          ) {
+            if (S >= 1.8)
+              pol = [
+                1,
+                clamp(polyN(1 + 0.09 * hz(0)), 3, 12),
+                1,
+                clamp(polyN(0.55 + 0.04 * hz(1)), 3, 12),
+              ];
+            else if (S >= 0.8)
+              pol = [
+                2,
+                clamp(cycN(0.8 + 0.4 * hz(0)), 3, 9),
+                2,
+                clamp(cycN(0.9 + 0.9 * hz(1)), 3, 9),
+              ];
+          } else if (cls.c === "ice" && (reg === "fast" || reg === "medium"))
+            pol = [3, 0, 3, 0];
+          // Storm kind: 1 red-spot style anticyclone, 2 dark spot with bright companions, 3 planet-encircling convective storm
+          // Cold gas giants with strong jets, like Saturn, still host one big storm of the convective kind
+          const gwsOk =
+            !bdx &&
+            cls.c === "gas" &&
+            nv === 0 &&
+            Te < 110 &&
+            S >= 1.8 &&
+            (reg === "fast" || reg === "medium") &&
+            !cloudless;
+          // Saturn's great storms come about every 30 years and last months, so most seeds show a quiet planet (Sayanagi 2017)
+          const gws = gwsOk && hz(2) < 0.25;
+          const nvOut = gws ? 1 : nv;
+          const sk =
+            bdx || puff > 0.5
+              ? 0
+              : nvOut > 0
+                ? cls.c === "gas"
+                  ? S >= 1.8
+                    ? 3
+                    : 1
+                  : cls.c === "ice"
+                    ? clamp(d.pi / 50, 0, 1) < 0.35
+                      ? 4
+                      : 2
+                    : 0
+                : 0;
+          // Red spot shape and colour. Shape: vortex strength against the shear of the jets that bound it (Rossby number over normalised shear).
+          // Strength grows with merger feed from small storms, internal heat and storm age. Colour: UV photochemistry of ammonia and acetylene
+          // at the cloud top, stronger for taller storms and brighter starlight, muted by haze, absent once ammonia is gone.
+          // Storm latitude in degrees, with weights from observed events. Jupiter: GRS 22 S, Oval BA 33 S, red vortex peaks near 20 N and 40 S
+          // (Hueso 2022 vortex survey). Neptune: GDS-89 22 S, NDS-2018 23 N, SDS-2015 46 S, NDS-2018 later drifted to 15 N. Saturn: equator in
+          // 1876, 1933 and 1990, mid latitude in 1903 and 2010, subpolar in 1960, mostly north. Uranus: dark spot 27 N, bright features 30 N and 25 S.
+          const STORM_LAT = {
+            1: [
+              [-22, 0.4],
+              [20, 0.2],
+              [-33, 0.15],
+              [-40, 0.15],
+              [40, 0.1],
+            ],
+            2: [
+              [-22, 0.35],
+              [23, 0.35],
+              [-46, 0.2],
+              [15, 0.1],
+            ],
+            3: [
+              [3, 0.4],
+              [33.5, 0.27],
+              [57, 0.13],
+              [-3, 0.1],
+              [-33.5, 0.07],
+              [-57, 0.03],
+            ],
+            4: [
+              [27, 0.35],
+              [30, 0.1],
+              [-25, 0.3],
+              [-30, 0.25],
+            ],
+          };
+          // The four real planets keep the latitudes seen on them
+          const REAL_LAT = {
+            Jupiter: -0.39,
+            Saturn: 0.585,
+            Neptune: -0.385,
+            Uranus: 0.445,
+          };
+          let scy = 0,
+            tsh = 0;
+          if (sk) {
+            let tot = STORM_LAT[sk].reduce((s, e) => s + e[1], 0) * hz(4),
+              deg = STORM_LAT[sk][0][0];
+            for (const e of STORM_LAT[sk]) {
+              tot -= e[1];
+              if (tot <= 0) {
+                deg = e[0];
+                break;
+              }
+            }
+            scy =
+              REAL_LAT[d.pre] != null
+                ? REAL_LAT[d.pre]
+                : ((deg + (hz(5) - 0.5) * (sk === 3 ? 4 : 6)) * Math.PI) / 180;
+            if (sk === 1) {
+              // A red spot sits in the middle of a light zone, where the shear is anticyclonic. Bend the bands near it so a zone crosses its latitude.
+              // The real Jupiter keeps its exact latitude. Other planets move the spot half way and bend the bands the rest.
+              const t0 = (scy / Math.PI) * nbC;
+              let kc = Math.floor(t0);
+              if (((kc % 2) + 2) % 2 > 0.5) kc += t0 - kc > 0.5 ? 1 : -1;
+              const dz = kc + 0.5 - t0,
+                f = REAL_LAT[d.pre] != null ? 1 : 0.5;
+              tsh = f * dz;
+              scy = clamp(scy + ((1 - f) * dz * Math.PI) / nbC, -0.8, 0.8);
+            }
+          }
+          const sLatTxt =
+            Math.abs(scy * 57.2958) < 0.5
+              ? "on the equator"
+              : `near ${Math.round(Math.abs(scy) * 57.2958)} ${scy < 0 ? "S" : "N"}`;
+          let irr = 0.5,
+            sa = 0.12,
+            sb = 0.062,
+            ssh = 0.5,
+            ssw = 0,
+            sLen = 0,
+            sHgt = 0,
+            gt = 0,
+            tf = 0,
+            ta = 0;
+          // Equatorial hot spots and plumes: the two branches of a trapped Rossby wave (Showman and Dowling 2000, Choi 2013).
+          // It needs fast rotation, many bands (a narrow equatorial waveguide), an eastward jet that is not too wide (Saturn is too wide),
+          // and an ammonia deck that dry downwelling clears. The wave number follows the guide width, 11 on Jupiter.
+          let hq = 0;
+          if (!bdx && cls.c === "gas" && !cloudless && puff < 0.3)
+            hq =
+              { fast: 1, medium: 0.5, slow: 0, locked: 0 }[reg] *
+              sstep(8, 13, nbRaw) *
+              sstep(85, 110, Te) *
+              (1 - sstep(260, 330, Te)) *
+              (1 - sstep(1.4, 1.8, S)) *
+              sstep(0.2, 0.6, cl.actN);
+          if (hq < 0.3) hq = 0;
+          const hm = clamp(Math.round(0.55 * nbRaw), 6, 16),
+            hl = clamp(2.5 / nbRaw, 0.06, 0.2);
+          if (sk === 1) {
+            const act = clamp(d.pi / 50, 0, 1),
+              feed = clamp(ov / 0.8, 0, 1.2),
+              age = hz(3);
+            const st = clamp(0.25 * feed + 0.25 * act + 0.5 * age, 0, 1);
+            const f = 2 * om * Math.max(Math.sin(Math.abs(scy)), 0.15),
+              sig = (2 * U) / ((Math.PI * d.pr) / nbC) / f;
+            const roX = 0.6 * 0.05 * (1 + 14 * Math.pow(st, 1.5));
+            const q = (-roX * roX) / sig,
+              disc = Math.max(q * q - 4 * q, 0);
+            const beta = clamp(
+              (-(q - 1) - Math.sqrt(disc)) / (2 * q + 1 || 1e-6),
+              0,
+              0.95,
+            );
+            const ar = Math.sqrt((1 + beta) / (1 - beta));
+            sb = clamp((0.85 * Math.PI) / nbC, 0.03, 0.13);
+            sa = clamp(sb * ar, 0.07, 0.34);
+            // Spots shrink and round off as they age (the Great Red Spot went from about 40000 km long in 1880 to about 16000 km now).
+            // A young or growing spot stays long. Real Jupiter sits at the shrunken stage.
+            const stg = REAL_LAT[d.pre] != null ? 0.85 : hz(2);
+            sa = clamp(sa * (1.7 - 0.9 * stg), 0.06, 0.42);
+            sb = clamp(sb * (0.92 + 0.12 * stg), 0.03, 0.14);
+            // Outline: small-storm merger feed and internal heat stir the flow and distort the vortex. A calm, weak vortex stays a clean oval.
+            irr = clamp(
+              0.1 +
+                0.45 * feed +
+                0.35 * act +
+                0.25 * (1 - stg) +
+                0.3 * (hz(4) - 0.5),
+              0,
+              1,
+            );
+            const uv = clamp(
+              0.5 + 0.125 * Math.log2(Math.pow(Math.max(d.pt, 20) / 110, 4)),
+              0,
+              1,
+            );
+            ssh = clamp(
+              (0.1 + 0.55 * st + 0.5 * uv) * (1 - 0.5 * clamp(tau / 1.5, 0, 1)),
+              0,
+              1,
+            );
+            ssw = 1 - sstep(150, 260, Te);
+            sLen = ((2 * sa) / Math.cos(scy)) * 57.2958;
+            sHgt = 2 * sb * 57.2958;
+            // The tail is dark belt gas drawn out of the spot's northwest. It needs a banded flow that feeds the belt, convective storms that
+            // stir that corner (small-storm feed and internal heat) and thin haze (Simon 2014, Sanchez-Lavega 2018).
+            tf = feed;
+            ta = act;
+            gt =
+              sstep(8, 12, nbRaw) *
+              sstep(0.2, 0.6, feed) *
+              sstep(0.1, 0.4, act) *
+              sstep(0.2, 0.6, cl.actN) *
+              (1 - 0.7 * clamp(tau / 1.5, 0, 1));
+            if (gt < 0.25) gt = 0;
+          }
+          const skName = [
+            "",
+            "Great Red Spot analogue",
+            "Great Dark Spot analogue",
+            "Great White Spot analogue",
+            "Uranus dark spot analogue",
+          ][sk];
+          const pn = [
+            "",
+            "",
+            "",
+            "triangle",
+            "square",
+            "pentagon",
+            "hexagon",
+            "heptagon",
+            "octagon",
+            "nonagon",
+            "decagon",
+            "hendecagon",
+            "dodecagon",
+          ];
+          const pd = (m, c) =>
+            m === 1
+              ? pn[c] + " jet"
+              : m === 2
+                ? c + " circumpolar cyclones"
+                : m === 3
+                  ? "polar vortex"
+                  : "plain";
+          let status =
+            `${cls.name}, ${sub}. Te ${fmt(Te)} K.` +
+            (phaseTxt ? "\n" + phaseTxt.trim() : "") +
+            (shTxt ? "\n" + shTxt : "") +
+            "\n";
+          if (cloudless0)
+            status +=
+              (Te > 1750
+                ? `Cloudless: no condensates stable at 1 bar (Te above the silicate curve).`
+                : `Cloudless: no condensates stable at 1 bar (every deck is buried or evaporated).`) +
+              `\nRegime: ${reg} rotation.`;
+          else
+            status += `Cloud deck: ${cd.top[0]} (${cd.hit.length} species stable).\nRegime: ${reg} rotation.`;
+          if (nightCloud)
+            status += `\nNight side clouds: ${cvName} condenses where the night side is cold, so the night side is ${Math.round(100 * cvN)} percent cloudy and the day side ${Math.round(100 * cvD)} percent.`;
+          else if (!bd && tl && !cloudless0 && cvD < 0.9)
+            status += `\nCloud cover: day side ${Math.round(100 * cvD)} percent, night side ${Math.round(100 * cvN)} percent. The hot day side clears first (Parmentier et al. 2016).`;
+          else if (!cloudless0 && cvM < 0.97)
+            status += `\nCloud cover: about ${Math.round(100 * cvM)} percent${bd ? ", set by the cloud base nearing the photosphere" : ", set by the condensation curves and moist convection"}. Holes show clear gas below.`;
+          if (pol[0])
+            status += `\nPoles: N ${pd(pol[0], pol[1])}, S ${pd(pol[2], pol[3])}.`;
+          if (sk && !cloudless) status += `\nStorm: ${skName} ${sLatTxt}.`;
+          else if (gwsOk && !gws)
+            status +=
+              "\nNo great storm this time. Saturn-like planets erupt one about every 30 years, so most seeds stay quiet.";
+          if (sk === 1 && !cloudless)
+            status += ` Spot ${fmt(sLen)} by ${fmt(sHgt)} degrees, ${ssh < 0.25 ? "pale orange" : ssh < 0.5 ? "orange" : ssh < 0.75 ? "red-orange" : "deep red"}.`;
+          if (sk === 1 && !cloudless)
+            status += gt
+              ? ` A dark tail trails from the spot's northwest.`
+              : ` No tail: ${nbRaw < 10 ? "too few bands feed the belt" : tf < 0.5 ? "too few small storms stir the northwest" : ta < 0.3 ? "too little internal heat for convection" : "haze mutes the belt"}.`;
+          if (hq)
+            status += `\nEquatorial Rossby wave: ${hm} hot spots with bright plumes between them.`;
+          else if (!bdx && cls.c === "gas" && !cloudless)
+            status += `\nNo equatorial hot spots: ${reg !== "fast" && reg !== "medium" ? "slow or locked rotation" : S >= 1.4 ? "equatorial jet too wide for a trapped wave" : Te < 85 || Te > 300 ? "no ammonia deck for the wave to clear" : puff >= 0.3 ? "haze hides the wave" : "too few bands to trap a wave"}.`;
+          if (d.bd)
+            status += `\nSelf-luminous, no host star. ${fmt(mjb)} Jupiter masses, radius ${fmt(d.pr / E.Rj)} Jupiter radii, age ${fmt(d.ae / GYR)} Gyr.`;
+          if (bd && Te >= 1200 && Te < 1400)
+            status += "\nPatchy clouds expected at the L/T transition.";
+          if (bd && d.bz)
+            status += `\nMetallicity: [Fe/H] ${fmt(d.bz)}, ${+Math.pow(10, d.bz).toPrecision(2)} times solar. ${d.bz > 0 ? "More metal opacity gives a darker, redder disc." : "Less metal opacity gives a brighter, bluer disc."}`;
+          if (!bd && d.sz != null)
+            status += `\nMetallicity: star [Fe/H] ${fmt(d.sz)} gives about ${+metEnh(d).toPrecision(2)} times solar in the planet.`;
+          {
+            const dp = (x) =>
+              x < 0.1
+                ? +x.toPrecision(1)
+                : x < 10
+                  ? +x.toFixed(1)
+                  : Math.round(x);
+            status += `\nClimate: ${cl.pf.pc ? "convective below " + dp(cl.pf.pc) + " bar" : "radiative to 10000 bar"}, ${Math.round(cl.t1)} K at 1 bar, deformation radius ${Math.round(cl.ld / 1e3)} km.`;
+            if (bd)
+              status += cl.pbs
+                ? ` Silicate cloud base at ${dp(cl.pbs)} bar, photosphere near ${dp(cl.pph)} bar, ${cl.patch > 0.5 ? "so the deck breaks into patches" : cl.pbs < cl.pph ? "so the deck sits in the photosphere" : "so the deck hides below the photosphere"}.`
+                : "";
+            else if (cl.bases.length && !cloudless) {
+              status += `\nCloud bases: ${cl.bases.map((b) => b.n.replace("ammonium hydrosulfide", "NH4SH") + " " + dp(b.P) + " bar").join(", ")}.`;
+              const dm = cl.bases.find((b) => b.n === cl.dom),
+                ih = cl.bases.filter((b) => b.inh);
+              status += dm
+                ? ` Moist convection runs on ${dm.n}${cl.actN < 0.5 ? " but stays weak" : ""}.`
+                : " No condensate sits in the convective zone, so moist convection stays off.";
+              if (ih.length)
+                status += ` ${ih
+                  .map((b) => b.n)
+                  .join(" and ")
+                  .replace(/^./, (c) =>
+                    c.toUpperCase(),
+                  )} exceed${ih.length > 1 ? "" : "s"} the critical abundance (${dp(ih[0].q * 100)} against ${dp(ih[0].qc * 100)} percent by mass for ${ih[0].n}), which blocks overturning convection there.`;
+            }
+          }
+          if (puff > 0.3)
+            status += `\nSuper-puff: density ${+rho.toPrecision(2)} g/cm3. Thick haze at high altitude mutes bands and storms.`;
+          else if (!bd && rho < 0.5)
+            status += `\nPuffy: density ${+rho.toPrecision(2)} g/cm3 is low for this mass. No colour change applied, since no data link it to colour.`;
+          if (uvTxt) status += "\n" + uvTxt;
+          if (top) status += `\nLeading chromophores: ${top}.`;
+          if (!bd && cls.c === "gas")
+            status += `\nSudarsky class ${sudarsky(Te)[0]}. Original model: ${sudarsky(Te)[2]}.`;
+          if (d.bdp)
+            status +=
+              "\nTreated as a star-bound brown dwarf (13 to 75 Jupiter masses). Tick the planet-formed box to treat it as a planet.";
+          else if (d.pf && mjb >= BD.dLim && mjb <= BD.hLim)
+            status +=
+              "\nTreated as a massive planet-formed object, as for GJ 504 b.";
+          if (cls.note) status += "\n" + cls.note;
+          return {
+            hp: 0.9 * (1 + 0.5 * clamp((d.po || 0) / (Math.PI / 2), 0, 1.2)),
+            cp,
+            dt,
+            ov,
+            ci,
+            hs,
+            dr: drag,
+            hoff,
+            sl,
+            wc,
+            wb,
+            sea,
+            shl,
+            shi,
+            shg,
+            scy,
+            tsh,
+            hq,
+            hm,
+            hl,
+            gt,
+            irr,
+            sa,
+            sb,
+            ssh,
+            ssw,
+            pol,
+            sk: cloudless ? 0 : sk,
+            te: Te,
+            cls: { gas: 0, ice: 1, mini: 2 }[cls.c],
+            act: clamp(d.pi / 50, 0, 1),
+            pr: Math.PI / nbC,
+            cz: pal[0],
+            cb: pal[1],
+            ca: pal[2],
+            cs: pal[3],
+            hz: tint,
+            ht: tau,
+            em,
+            emi,
+            nb: clamp(nbRaw, 1.2, 40),
+            con: cloudless ? 0.15 : con,
+            nv: nvOut,
+            fs,
+            bw: cloudless ? 0.3 : bw,
+            wind: 0.5 + 0.9 * bw,
+            tl: tl ? 1 : 0,
+            cl: cloudless ? 1 : 0,
+            cv: cvM,
+            cvd: cvD,
+            cvn: cvN,
+            cc: ccol,
+            so,
+            status,
+            info: {
+              cl,
+              sud: !bd && cls.c === "gas" ? sudarsky(Te) : null,
+              bd,
+              Te,
+              cls: cls.name,
+              sub,
+              g,
+              reg,
+              om,
+              U,
+              nbRaw,
+              cloudless,
+              cover: tl
+                ? `day ${Math.round(100 * cvD)}%, night ${Math.round(100 * cvN)}%`
+                : cloudless
+                  ? "none"
+                  : `${Math.round(100 * cvM)}%`,
+              deck: cd.top
+                ? cd.top[0]
+                : nightCloud
+                  ? cvName + " (night side)"
+                  : "none",
+            },
+          };
+        }
+        // Map shader. Noise runs on 3D sphere points, so edges tile and poles do not pinch
+        const VS = `#version 300 es
+in vec2 a;
+void main(){gl_Position=vec4(a,0.,1.);}`;
+
+        const FS = `#version 300 es
+precision highp float;
+uniform vec2 u_res; uniform float u_y0;
+uniform vec3 u_so,u_ho,u_cz,u_cb,u_ca,u_cs,u_cp,u_hz,u_em,u_cc;
+uniform vec4 u_pol;
+uniform float u_te,u_cls,u_act,u_sk,u_pr,u_ht,u_emi,u_nb,u_con,u_nv,u_fs,u_bw,u_wind,u_tl,u_cl,u_hp,u_dt,u_ov,u_ci,u_hs,u_dr,u_hoff,u_sl,u_wc,u_wb,u_sea,u_sa,u_sb,u_ssh,u_ssw,u_shl,u_shi,u_shg,u_scy,u_tsh,u_hq,u_hm,u_hl,u_gt,u_irr,u_cv,u_cvd,u_cvn;
+out vec4 o;
+const float PI=3.14159265;
+vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
+float cg(vec3 c,vec3 d){return dot(h33(c)*2.-1.,d);}
+float gn(vec3 p){
+  p+=u_so;
+  vec3 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
+  float a=cg(i,f),b=cg(i+vec3(1,0,0),f-vec3(1,0,0)),c=cg(i+vec3(0,1,0),f-vec3(0,1,0)),d=cg(i+vec3(1,1,0),f-vec3(1,1,0));
+  float e=cg(i+vec3(0,0,1),f-vec3(0,0,1)),g=cg(i+vec3(1,0,1),f-vec3(1,0,1)),h=cg(i+vec3(0,1,1),f-vec3(0,1,1)),k=cg(i+vec3(1,1,1),f-vec3(1,1,1));
+  return 1.6*mix(mix(mix(a,b,u.x),mix(c,d,u.x),u.y),mix(mix(e,g,u.x),mix(h,k,u.x),u.y),u.z);
+}
+float fbm(vec3 p,int n){float s=0.,a=.5;for(int i=0;i<6;i++){if(i>=n)break;s+=a*gn(p);p=p*2.03+vec3(1.7,9.2,3.1);a*=.5;}return s;}
+vec3 ry(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);}
+float wr(float x){return mod(x+PI,2.*PI)-PI;}
+// Longitude grows toward +x then -z, so east points right when viewed from outside
+vec3 sp(float lon,float lat){return vec3(cos(lat)*cos(lon),sin(lat),-cos(lat)*sin(lon));}
+vec3 flow(vec3 p,float s){return vec3(gn(p*s+1.),gn(p*s+6.),gn(p*s+11.));}
+// Stream function noise. Its perpendicular gradient is a divergence-free flow, as in curl-noise gas giant generators
+float psi(vec3 p){vec3 q=p*vec3(4.,7.,4.);return gn(q)+.5*gn(q*2.3+4.)+.25*gn(q*5.1+9.);}
+// Trace the sample point back along the flow so clouds form real eddies and curls
+vec3 adv(vec3 p,float amp){
+  for(int i=0;i<9;i++){
+    float f0=psi(p),e=.008;
+    vec3 g=vec3(psi(p+vec3(e,0.,0.))-f0,psi(p+vec3(0.,e,0.))-f0,psi(p+vec3(0.,0.,e))-f0)/e;
+    p=normalize(p+cross(p,g)*amp*.00022);
+  }
+  return p;
+}
+// Band tone per band: zones and belts alternate with jitter so widths and tones vary
+float bv(float k){vec3 h=h33(vec3(k,13.7,u_so.x*.3));return (mod(k,2.)<.5?.62:-.42)+(h.x-.5);}
+float bh(float k){return h33(vec3(k,29.1,u_so.y*.3)).y;}
+// Oval storms on a lat-lon grid. Each row holds a whole number of cells, so longitude wraps cleanly
+vec4 ovals(vec2 q,float ch,float prob,float amin,float amax,float so,float ew){
+  vec4 r=vec4(0.);
+  float j0=floor(q.y/ch);
+  for(int dj=-1;dj<=1;dj++){
+    float j=j0+float(dj);
+    float lc=clamp((j+.5)*ch,-1.5,1.5);
+    float nj=max(1.,floor(2.*PI*cos(lc)/(ch*1.4)));
+    float u=(q.x+PI)/(2.*PI)*nj;
+    float i0=floor(u);
+    for(int di=-1;di<=1;di++){
+      float ii=mod(i0+float(di),nj);
+      vec3 h=h33(vec3(ii,j,so+u_so.z));
+      if(h.x>prob)continue;
+      vec3 h2=h33(h*57.1+j);
+      float cx=(ii+h2.x)/nj*2.*PI-PI;
+      float cy=(j+.2+.6*h2.y)*ch;
+      float a=amin*pow(amax/amin,h2.z*h2.z);
+      vec2 d=vec2(wr(q.x-cx)*cos(cy),q.y-cy)/vec2(a*1.7,a);
+      float rr=length(d);
+      if(rr>2.)continue;
+      {float th=atan(d.y,d.x);rr/=max(.6,1.+mix(.4,1.,u_irr)*(.16*sin(2.*th+h.x*60.)+.1*sin(3.*th+h.z*60.))+mix(.4,1.,u_irr)*.14*gn(vec3(cos(th),sin(th),h.y*9.)*1.6));}
+      if(rr>1.6)continue;
+      float sw=.9+.1*gn(vec3(d*2.,h.y*9.));
+      float m=smoothstep(1.02,1.02-ew,rr)*sw*(1.-.25*smoothstep(.5,0.,rr));
+      float ring=exp(-pow(rr-1.1,2.)*70.);
+      float t=h.y;
+      r.x=max(r.x,t<.72?m:0.);
+      r.y=max(r.y,(t>=.72&&t<.965)?m:0.);
+      r.z=max(r.z,t>=.965?m:0.);
+      r.w=max(r.w,ring);
+    }
+  }
+  return r;
+}
+// Polar cyclones on a flat grid around the pole, so ovals stay round with no radial wedges
+vec4 ovalsP(vec2 x,float cs,float prob,float amin,float amax,float so){
+  vec4 r=vec4(0.);
+  vec2 g=floor(x/cs);
+  for(int dj=-1;dj<=1;dj++){
+    for(int di=-1;di<=1;di++){
+      vec2 cell=g+vec2(float(di),float(dj));
+      vec3 h=h33(vec3(cell,so+u_so.z));
+      if(h.x>prob)continue;
+      vec3 h2=h33(h*57.1+cell.x);
+      vec2 c=(cell+.2+.6*h2.xy)*cs;
+      float a=amin*pow(amax/amin,h2.z*h2.z);
+      vec2 d=(x-c)/a;
+      float rr=length(d);
+      if(rr>2.)continue;
+      {float th=atan(d.y,d.x);rr/=max(.6,1.+.14*sin(2.*th+h.x*60.)+.09*sin(3.*th+h.z*60.)+.12*gn(vec3(cos(th),sin(th),h.y*9.)*1.6));}
+      if(rr>1.6)continue;
+      float m=smoothstep(1.05,.8,rr);
+      float ring=exp(-pow(rr-.95,2.)*30.);
+      float ga=2.4*(h.y<.36?-1.:1.)*(1.2-min(rr,1.2));vec2 dr=vec2(cos(ga)*d.x-sin(ga)*d.y,sin(ga)*d.x+cos(ga)*d.y);
+      float spr=smoothstep(.0,.5,gn(vec3(dr*5.,h.y*9.))+.5*gn(vec3(dr*11.,7.)))*m*smoothstep(0.,.25,rr);
+      r.x=max(r.x,h.y<.8?m:0.);
+      r.y=max(r.y,h.y>=.8?m:0.);
+      r.z=max(r.z,h.y<.8?spr:0.);
+      r.w=max(r.w,ring);
+    }
+  }
+  return r;
+}
+// One cyclone: core, bright rim and spiral arms
+// Soft single vortex for the polar jet centre and ice giant poles
+vec4 cycV(vec2 d,float a){
+  float rr=length(d)/a;
+  float m=smoothstep(1.1,.15,rr);
+  float ring=exp(-pow(rr-1.08,2.)*16.);
+  float ga=2.6*(1.2-min(rr,1.2));vec2 dr=vec2(cos(ga)*d.x-sin(ga)*d.y,sin(ga)*d.x+cos(ga)*d.y)/a;
+  float s=smoothstep(.0,.5,gn(vec3(dr*5.,3.+u_so.x))+.5*gn(vec3(dr*11.,7.)))*m*smoothstep(0.,.25,rr);
+  return vec4(m,ring,s,rr);
+}
+vec4 cyc(vec2 d,float a){
+  // Slightly wobbly outline, thin concentric wall lines, and two spiral arms that wind inward
+  float ang=atan(d.y,d.x);
+  float rr=length(d)/a*(1.+.05*gn(vec3(cos(ang)*1.5,sin(ang)*1.5,a*40.+u_so.x)));
+  float m=smoothstep(1.02,.93,rr);
+  float ring=exp(-pow((rr-.97)/.035,2.))+.6*exp(-pow((rr-.86)/.03,2.))+.35*exp(-pow((rr-1.06)/.03,2.));
+  float moat=exp(-pow((rr-1.13)/.08,2.));
+  float ph=2.*ang+6.5*rr+.7*gn(vec3(d/a*2.,5.+u_so.x));
+  float s=smoothstep(.45,.95,.5+.5*sin(ph))*m*smoothstep(.12,.35,rr)*smoothstep(1.,.75,rr);
+  return vec4(m,ring,s,moat);
+}
+void main(){
+  vec2 fc=gl_FragCoord.xy+vec2(0.,u_y0);
+  float lon=(fc.x/u_res.x-.5)*2.*PI, lat=(fc.y/u_res.y-.5)*PI;
+  float cl=1.-u_cl;
+  vec2 q=vec2(lon,lat);
+  // Polar cyclone ring: each cyclone rotates the sample point about its centre in a flat polar plane,
+  // so bands, flow and noise all follow the spirals
+  float pcy=0.,pty=0.;
+  {
+    float hw=lat<0.?-1.:1.;
+    float mw=hw>0.?u_pol.x:u_pol.z,nw=hw>0.?u_pol.y:u_pol.w;
+    if(mw==2.){
+      float cw=PI*.5-abs(lat),rw=u_pr*1.65,sr=rw*sin(PI/nw)*.62;
+      vec2 P0=cw*vec2(cos(lon),sin(lon)),P=P0;
+      for(int k=0;k<11;k++){
+        if(float(k)>nw)break;
+        float ak=u_so.z+2.*PI*float(k-1)/nw;
+        vec3 hk=h33(vec3(float(k)*5.3,u_so.z*1.3,hw));
+        // Each storm gets its own size, strength and offset, so the ring is not a symmetric flower
+        vec2 ck=k==0?vec2(0.):rw*vec2(cos(ak),sin(ak))+(hk.xy-.5)*sr*.5;
+        vec2 d=P0-ck;
+        float r=length(d)/((k==0?sr*1.3:sr)*(.85+.3*hk.z))*(1.+.2*gn(vec3(d/sr*1.6,float(k))));
+        float an=hw*2.2*(.8+.4*hk.x)*exp(-r*r*.8),cs=cos(an),sn=sin(an);
+        P+=vec2(cs*d.x-sn*d.y,sn*d.x+cs*d.y)-d;
+        pcy+=exp(-r*r*1.6)*(k==0?1.:.8);
+      }
+      // Smaller storms scattered outside the ring
+      for(int j=0;j<7;j++){
+        vec3 hj=h33(vec3(float(j)*3.7,u_so.z*1.9+hw,2.3));
+        float sj=sr*(.28+.22*hj.z);
+        float aj=2.*PI*hj.x,rj=rw+sr+sj*1.5+sj*1.8*hj.y;
+        vec2 d=P0-rj*vec2(cos(aj),sin(aj));
+        float r=length(d)/sj,an=hw*2.4*exp(-r*r*.8),cs=cos(an),sn=sin(an);
+        P+=vec2(cs*d.x-sn*d.y,sn*d.x+cs*d.y)-d;
+        pcy+=exp(-r*r*1.6)*.55;
+      }
+      lon=atan(P.y,P.x);lat=hw*(PI*.5-length(P));q=vec2(lon,lat);pty=1.;
+    }
+  }
+  float gtw=(u_sk>.5&&u_sk<1.5)?mix(.35,1.,u_gt):1.;
+  float vspi=.5;float vm=0.,vs=1.,vr=0.,vsz=0.,wake=0.,moat=0.,vsp=.5,vf=0.,vcl=0.,vrr=1.,varc=0.;
+  vec2 eG=vec2(99.);
+  float gcx=0.;
+  // Large vortices: a mild rotation of sample positions gives concentric flow with thin spiral arms
+  if(u_tl<.5&&u_cl<.5){
+    for(int i=0;i<12;i++){
+      if(float(i)>=u_nv)break;
+      vec3 r=h33(vec3(float(i)*1.37,u_so.x*.1+3.1,u_so.y*.1+7.7));
+      vec3 r2=h33(r*91.7+float(i));
+      float cy=(r.x*2.-1.)*.55,cx=(r.y*2.-1.)*PI;
+      float a=mix(.03,.06,r.z*r.z)*(1.-.4*abs(cy)),b=a*mix(.8,.95,r2.x);
+      float sg=r2.y<.4?-1.:1.;
+      if(i==0){
+        if(u_sk>3.5){
+          // Uranus dark spot: about 9.5 by 3.5 degrees near 25.5 N, with bright companions to its north
+          cy=u_scy;a=.085;b=a*.37;sg=-1.;
+        }else if(u_sk>2.5){
+          // Saturn-style storm: the anticyclone sits just east of the bright head, near 34 N
+          cy=u_scy;a=.1;b=a*.9;sg=-1.;
+        }else if(u_sk>1.5){
+          // Dark spot: about 13000 by 6600 km on a Neptune-sized planet, near 23 S
+          cy=u_scy;a=.24;b=a*.5;sg=1.;
+        }else{
+          // The big storm sits in the light zone chosen on the CPU, so the shear there is anticyclonic
+          cy=u_scy;a=.12;b=a*(u_sk>.5?.52:.72);sg=1.;
+          if(u_sk>.5){a=u_sa;b=u_sb;}
+        }
+        gcx=cx;
+        // The convective head is drawn separately below, so no companion vortex here
+        if(u_sk>2.5&&u_sk<3.5)continue;
+      }
+      // The storms are drawn for one hemisphere. Placed in the other, the picture mirrors, so the spin, wake and companions flip with the Coriolis force.
+      float ym=1.;
+      if(i==0&&u_sk>.5){float dsg=(u_sk>.5&&u_sk<2.5)?-1.:1.;ym=u_scy*dsg>0.?1.:-1.;}
+      vec2 e=vec2(wr(q.x-cx)*cos(cy),(q.y-cy)*ym)/vec2(a,b);
+      float bigv=smoothstep(.07,.1,a);
+      // Outline: a lens with a blunt and a pointed end and a curved flank, plus low harmonics and noise, so no storm is a clean ellipse
+      float rr;
+      {vec3 hs=h33(vec3(float(i)*2.9,u_so.y*.2+1.3,u_so.x*.2+5.1));
+       float s1=hs.x<.5?-1.:1.;
+       vec2 ew=e;
+       float wi=mix(.15,1.,u_irr)*mix(.4,1.,bigv);
+       ew.x+=s1*.28*ew.y*ew.y*wi;
+       ew.y/=1.+s1*.34*clamp(ew.x,-1.2,1.2)*wi;
+       rr=length(ew);
+       float th=atan(ew.y,ew.x);
+       rr/=max(.6,1.+mix(.3,1.,u_irr)*mix(1.,.45,bigv)*(.1*sin(2.*th+hs.x*6.28)+.08*sin(3.*th+hs.y*6.28)+.05*sin(5.*th+hs.z*6.28)+.1*gn(vec3(cos(th),sin(th),hs.x*9.+float(i))*1.6)));
+       // Spiral arms inside the vortex, wound by the spin direction
+       if(i==0){float lr=log(rr+.1),ph=th*sg*s1+2.4*lr;
+         // Soft streaks follow a spiral, but noise breaks them up so no regular arms show
+         vspi=clamp(.5+1.1*gn(vec3(cos(ph),sin(ph),lr*.9)*vec3(2.2,2.2,3.)+hs.z*9.)+.5*gn(vec3(cos(2.*ph),sin(2.*ph),lr*1.6)*vec3(3.,3.,5.)+hs.y*9.),0.,1.);}}
+      float an=sg*(.65*smoothstep(1.6,.6,rr)+1.3*smoothstep(.95,.15,rr))*mix(.25,1.,bigv);
+      // Red spot: calm hollow core, fast collar near the rim, weak opposite shear just outside
+      if(u_sk>.5&&u_sk<1.5&&i==0)an=sg*(.3*smoothstep(.6,0.,rr)+1.05*exp(-pow((rr-.85)/.34,2.))-.14*exp(-pow((rr-1.55)/.25,2.)));
+      float ca=cos(an),sa=sin(an);
+      if(i==0)eG=e;
+      // Belts bulge around the storm as if it were an obstacle in the flow
+      float defl=1.-.62*bigv*exp(-e.x*e.x*.2)*exp(-e.y*e.y*.1);
+      vec2 e2=vec2(ca*e.x-sa*e.y,(sa*e.x+ca*e.y)*defl)*vec2(a,b);
+      // Dark arc on the upper-left of the storm, where the flow bends sharply
+      float ex=min(e.x,0.);
+      // The arc continues west as a tapering streak along the belt edge, like the tail on Jupiter
+      float tl=exp(-pow((e.y-(1.5+.08*min(-ex,7.)))/(.32+.07*min(-ex,7.)),2.))*smoothstep(.2,-1.2,e.x)*exp(.35*ex);
+      float hd=exp(-pow((rr-1.55)/.3,2.))*smoothstep(.0,.9,-e.x*.5+e.y*.85);
+      
+      float m=smoothstep(1.1,.2,rr);
+      if(m>vm){vm=m;vs=sg;vsz=a;vsp=.5+.5*smoothstep(.3,1.,rr);vrr=rr;}
+      float ff=smoothstep(1.08,.7,rr);if(ff>vf){vf=ff;vs=sg;vsz=a;vrr=rr;}
+      vcl=max(vcl,smoothstep(.9,1.3,rr)*smoothstep(1.9,1.35,rr)*(sg>0.?1.:-.5));
+      moat=max(moat,exp(-pow((rr-1.15)/.12,2.)));
+      vr=max(vr,exp(-pow(rr-1.3,2.)*6.));
+      wake=max(wake,exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.25*min(e.x,0.))*smoothstep(.9,1.3,rr)*gtw);
+      q=vec2(cx+e2.x/cos(cy),cy+e2.y*ym);
+      // Turbulent wake: the sample position is shaken downstream, giving ragged filaments
+      float wk=exp(-e.y*e.y/2.5)*smoothstep(.5,-.5,e.x)*exp(.18*min(e.x,0.))*smoothstep(.9,1.3,rr)*bigv*gtw;
+      q+=wk*(.02+.035*u_irr)*vec2(gn(vec3(q*34.,3.1)),gn(vec3(q*34.,8.2)));
+      // Tail as a real flow feature: along a lane that leaves the storm's upper left, the sample is pulled
+      // from the belt to the south, so dark belt material is drawn out into the zone as a tapering streak
+      float exl=min(e.x,0.);
+      float lane=exp(-pow((e.y-(1.5+.06*min(-exl,9.)))/(.42+.07*min(-exl,9.)),2.))*smoothstep(.2,-1.2,e.x)*exp(.2*exl)*bigv*u_gt;
+      q.y-=lane*.02*ym;
+      varc=max(varc,lane);
+    }
+  }
+  vec3 p=sp(q.x,q.y);
+  float L=q.y;
+  // Folded filamentary regions: patches of chaotic flow about 15000 km wide at mid latitudes (Juno, Galileo)
+  float ffr=smoothstep(.1,.5,gn(vec3(p.x*2.4,L*5.,p.z*2.4)+21.))*smoothstep(.3,.45,abs(L))*(1.-smoothstep(.95,1.15,abs(L)))*step(u_cls,.5)*u_dt;
+  // Laminar zones against turbulent belts: belts (low band tone) stir strongly, zones flow in smooth sheets
+  float lk=u_cls<.5?1.:(u_cls<1.5?.35:.2);
+  float bl0=smoothstep(.1,-.5,bv(floor(L/PI*u_nb)))*(1.-smoothstep(.95,1.2,abs(L)));
+  if(u_tl<.5&&u_cl<.5){
+    float po0=smoothstep(.85,1.35,abs(L));
+    float am=(.25+.75*exp(-pow(sin(L*u_nb),2.)*3.))*(1.-po0)*u_dt*(.8+1.8*ffr)*(1.+lk*(.7*bl0-.45*(1.-bl0)));
+    p=adv(p,am);
+    L=asin(clamp(p.y,-1.,1.));
+  }
+  vec3 c; vec3 em=vec3(0.);
+  vec3 w3=flow(p,2.);
+  float hemi=lat<0.?-1.:1.;
+  float rpc=1.5708-abs(lat);
+  float cap=1.-smoothstep(.3,.7,rpc+.28*gn(p*2.2+2.));
+  float po=smoothstep(.85,1.35,abs(lat));
+  float modeP=hemi>0.?u_pol.x:u_pol.z,cntP=hemi>0.?u_pol.y:u_pol.w;
+  float plain=modeP==1.||modeP==2.?0.:1.;
+  if(plain>.5)cap=1.-smoothstep(.34,.62,rpc+.05*gn(p*2.2+2.));
+  float capB=modeP==1.||modeP==2.?.35*cap:cap;
+  vec3 bright=mix(u_cz,vec3(1.),.55);
+  float day=.5;
+  if(u_tl>.5){
+    // Tidal lock: no bands, eastward equatorial jet, bright dayside, thick nightside
+    float eq=exp(-pow(L/.5,2.));
+    vec3 pr=ry(p,-2.4*eq*cl*(1.-.9*po)*(1.-.85*u_dr));
+    vec3 ps=vec3(pr.x*mix(1.1*u_fs,3.2,po),pr.y*3.2,pr.z*mix(1.1*u_fs,3.2,po));
+    float n=fbm(ps+w3*.8,6);
+    float nf=fbm(vec3(pr.x*30.,pr.y*20.,pr.z*30.)+w3,4);
+    float cz=cos(L)*cos(lon);
+    day=smoothstep(-.2,.55,cz);
+    // Chevron hot spot: shifted east at the equator, west at mid latitudes
+    float hs=cos(L)*cos(lon-u_hoff*(1.-1.4*min(abs(L)/.8,1.)));
+    vec3 dc=mix(u_cb,u_cz,.7),nc=mix(u_cb,u_cz,.25)*.85;
+    // Day-night contrast is small below about 1500 K, large near 2000 K and above, and falls again past 2300 K
+    float ctr=smoothstep(900.,1600.,u_te)*(1.-.5*smoothstep(2400.,3300.,u_te));
+    nc=mix(dc,nc,ctr);
+    c=mix(nc,dc,day);
+    // Cooler planets keep faint zonal bands because heat redistribution is efficient
+    c*=1.+.07*(1.-smoothstep(1000.,1700.,u_te))*sin(L*max(u_nb,2.)*2.+.8*gn(vec3(pr.x*2.,pr.y*2.,pr.z*2.)))*(1.-po);
+    float cn=max(u_con,.35)*cl;
+    c*=1.+(n*.5+nf*.2*u_dt)*cn*mix(.5,1.,day);
+    float ej=eq*(.5+.5*gn(vec3(pr.x*4.,pr.y*14.,pr.z*4.)));
+    c=mix(c,u_ca,ej*.35*cn);
+    c=mix(c,nc*.9,(1.-day)*.35*cl);
+    c=mix(c,mix(u_cb,u_cz,.5),(1.-cl)*.6);
+    // Cloud cover: the hot dayside clears first and the cold night side keeps its deck
+    if(u_cl<.5){
+      float cvl=mix(u_cvn,u_cvd,day)*(1.-.9*smoothstep(.2,1.,hs)*day);
+      if(cvl<.985){
+        float cvc=clamp(cvl,.02,.98);
+        float gcv=n*1.1/.3+.59*log(cvc/(1.-cvc));
+        c=mix(u_cc*mix(.55,1.,day)*(1.+.12*nf),c,smoothstep(-1.,1.,gcv));
+      }
+    }
+    // Clouds form where it is cold: on the nightside and along the morning limb, and boil off the hot dayside
+    float cloudy=cl*(1.-smoothstep(2200.,2900.,u_te));
+    // Features keep their strength at the poles and stretch along longitude there, as arc length across a meridian shrinks with cos(L)
+    float dm=lon+1.25; dm=atan(sin(dm),cos(dm));
+    float morn=exp(-pow(dm*cos(L)/.55,2.));
+    float cvr=clamp(morn*.55+(1.-day)*.3,0.,1.)*cloudy*(.45+.8*n);
+    c=mix(c,mix(u_ca,vec3(1.),.4),clamp(cvr,0.,1.)*.5);
+    // Western dayside crescent: cold gas west of the hot spot holds reflective clouds, the hot spot stays clear
+    float dw=lon+.65; dw=atan(sin(dw),cos(dw));
+    float wd=(1.-smoothstep(.45,1.25,abs(dw*cos(L))))*(1.-smoothstep(.3,.9,hs));
+    // The west stays cold enough for clouds even when the planet average sits above the condensation curve
+    float wcv=wd*u_wc*smoothstep(-.25,.45,.55+.9*n);
+    c=mix(c,mix(u_ca,vec3(1.,.98,.95),u_wb),clamp(wcv,0.,1.)*.85);
+    c*=1.+.14*nf*clamp(wcv,0.,1.);
+    // Local temperature: sharp substellar peak with weak redistribution, broad dayside plateau with strong redistribution
+    float tn=u_te*mix(.95,.5,ctr),ts=u_te*1.27;
+    float tl2=tn+(ts-tn)*pow(smoothstep(-.3,1.,hs),mix(1.,.85,ctr)*2.2)*(.94+.12*n);
+    float ev=smoothstep(1300.,3700.,tl2);
+    vec3 bb=mix(u_em,vec3(1.,.8,.55),smoothstep(1800.,3300.,tl2));
+    bb=mix(bb,vec3(1.,.93,.82),smoothstep(3200.,4200.,tl2));
+    em=bb*ev*.7;
+    // Cloudless nightsides stay dark brown, not black
+    c=max(c,vec3(.075,.062,.058));
+  }else{
+    float eqw=1.+1.5*exp(-pow((abs(L)-.2)/.1,2.));
+    // Irregular band widths, wavy edges and festoon ripples near the equator
+    float wv=(.3*gn(vec3(p.x*2.5,L*2.,p.z*2.5)+3.)+.035*eqw*gn(vec3(p.x*5.,L*u_nb*.5,p.z*5.)+8.))*(1.-.5*capB)*u_bw;
+    // Saturn's wide equatorial jet stretches the bands near the equator
+    float Lt=(u_sk>2.5&&u_sk<3.5)?L-.4*L*exp(-L*L/.12):L;
+    // Jupiter: an equatorially trapped Rossby wave of wavenumber 11 scallops the NEB southern edge near 7 N
+    float eqM=step(.5,u_hq);
+    float kq=u_hl/.125;
+    float fw=u_hq*.022*sin(u_hm*lon+u_so.z)*exp(-pow((L-.96*u_hl)/(.64*u_hl),2.));
+    float bnd0=exp(-pow(sin(Lt*u_nb),2.)*3.);
+    // Belt edges are ragged where the shear is strong
+    float rag=.05*lk*bnd0*gn(vec3(p.x*9.,Lt*u_nb*1.5,p.z*9.)+13.)*u_bw;
+    float t=Lt/PI*u_nb+rag+u_tsh*exp(-pow((L-u_scy)/.45,2.))+wv+.45*gn(vec3(L*u_nb*.3+3.,2.,2.))*u_bw+fw*u_nb/PI;
+    float k=floor(t),f=fract(t);
+    float hk=h33(vec3(k,41.,u_so.x*.2)).z;
+    float ed=smoothstep(0.,mix(.07,.3,hk)*(1.-.35*lk*u_bw),f);
+    float B=mix(bv(k-1.),bv(k),ed);
+    // Sub-bands inside belts and slow variation along longitude
+    B+=.22*gn(vec3(3.7,t*2.3,5.))+.22*gn(vec3(p.x*1.6,L*u_nb*.25,p.z*1.6)+5.);
+    B=clamp(B,-1.,1.);
+    float hh=mix(bh(k-1.),bh(k),ed);
+    float bnd=exp(-pow(sin(PI*t),2.)*3.);
+    vec3 pr=ry(p,u_wind*cos(PI*t)*0.*cl*(1.-.9*po));
+    float fy=max(u_nb,3.)*.7;
+    float fx=fy*mix(.3*u_fs,1.,po);
+    float fl=mix(40.*u_fs,max(u_nb,3.)*4.,po);
+    float gm=step(u_cls,1.5)*step(.5,1.-u_cl)*(1.-capB);
+    float znt=smoothstep(.1,.7,B),blt=smoothstep(-.1,-.7,B);
+    float tm0=max((.3+.7*bnd)*clamp(1.+lk*(.6*blt-.5*znt)*gm,.3,1.5),max(vm,max(vr*.6,max(wake,ffr*.9))));
+    float tm=mix(tm0,.7,po);
+    // Three levels of eddies bend the sample point, from large swirls to small curls
+    vec3 pw=pr+flow(pr*vec3(1.,1.4,1.),3.)*.07*tm*(1.-po);
+    pw+=flow(pw,14.)*.01*tm*(1.-po);
+    
+    vec3 ps=vec3(pw.x*fx,pw.y*fy,pw.z*fx);
+    float n0=fbm(ps*1.7+w3,3);
+    float n=fbm(ps+w3*.8+vec3(n0,n0*.7,n0*.4)*1.1,6);
+    float nf=fbm(vec3(pw.x*fl*.6,pw.y*max(u_nb,3.)*1.6,pw.z*fl*.6)+w3,3);
+    if(u_cl>.5){
+      // Cloudless: Rayleigh gradient with faint thermal bands
+      float g=1.-abs(L)/1.57;
+      c=mix(u_cb,u_cz,clamp(g*.8+.1+.08*sin(PI*t)*u_bw,0.,1.));
+      c*=1.+n*.03;
+      em=u_em*u_emi*.25;
+    }else{
+      float cb=clamp(u_con*1.4,0.,1.);
+      float Bv=B*cb;
+      vec3 mid=mix(u_cb,u_cz,.5);
+      c=Bv<0.?mix(mid,u_cb,-Bv):mix(mid,u_cz,Bv);
+      // Chromophore patches and per-band hue
+      float chrom=smoothstep(.1,.7,fbm(vec3(pw.x*1.6,L*u_nb*.9,pw.z*1.6)+5.,3)*1.3+.15+.2*hh);
+      c=mix(c,u_ca,(smoothstep(.55,1.,hh)*.3+chrom*.35)*cb*(1.-capB));
+      float amp=u_dt*(.25+.75*cb);
+      c*=1.+(n*.55*(.5+.5*tm)+nf*.3*tm)*amp;
+      // Cloud holes: a cover below 1 opens clear gas, mostly in the belts and stretched along the flow
+      if(u_cv<.985){
+        float cvc=clamp(u_cv,.02,.98);
+        float gcv=(n*1.1-.25*B)/.3+.59*log(cvc/(1.-cvc));
+        c=mix(u_cc*(1.+.12*nf),c,smoothstep(-1.,1.,gcv));
+      }
+      // Gas giants: zones are smooth with high ammonia cloud, belts are clearer and broken
+      float gasM=step(u_cls,.5)*(1.-capB);
+      float zn=smoothstep(.1,.7,B),bl=smoothstep(-.1,-.7,B);
+      c*=1.+(bl*(.25+.2*lk)-zn*(.2+.1*lk))*gasM*(n*.55*(.5+.5*tm)+nf*.3*tm)*amp;
+      float hole=smoothstep(.5,.8,fbm(vec3(pw.x*fl*.9,pw.y*fy*2.,pw.z*fl*.9)+w3+11.,4)+.2)*bl;
+      c=mix(c,u_cb*.8,hole*.3*gasM*cb);
+      float gr=fbm(vec3(pw.x*fx*14.,pw.y*fy*18.,pw.z*fx*14.)+w3,5);
+      c*=1.+gr*.28*amp*(.6+.4*tm);
+      // Fine detail fades in with resolution, since lines a few pixels wide only read at 4096 and above
+      float fine=smoothstep(1500.,6000.,u_res.x);
+      // Zonal streaks along the shear: thin lines stretched east to west, strongest in calm zones
+      float zs=fbm(vec3(pw.x*fl*.3,pw.y*fy*30.,pw.z*fl*.3)+w3*.3+7.,4);
+      c*=1.+zs*.2*amp*gasM*(.6+.4*(1.-ffr))*(.55+.45*fine);
+      // Filaments in folded regions: bright and dark threads about 600 km wide
+      if(ffr>.02){
+        float rg=1.-abs(fbm(vec3(pw.x*fl*.9,pw.y*fy*9.,pw.z*fl*.9)+w3*1.3+3.,4)*2.2);
+        float rg2=1.-abs(fbm(vec3(pw.x*fl*.9,pw.y*fy*9.,pw.z*fl*.9)+w3*1.3+19.,4)*2.2);
+        c=mix(c,mix(u_ca,vec3(1.),.5),smoothstep(.78,.95,rg)*ffr*.5*amp*gasM);
+        c*=1.-.2*smoothstep(.8,.95,rg2)*ffr*amp*gasM;
+      }
+      // Bright cloud clumps along band edges, dark gaps between them
+      float cu=smoothstep(.25,.7,fbm(vec3(pw.x*fl*.5,pw.y*fy*3.,pw.z*fl*.5)+w3,4)+.3*bnd);
+      c=mix(c,mix(u_ca,vec3(1.),.45),cu*.35*u_dt*u_ci*(1.-capB));
+      vec4 lu=ovals(vec2(lon,lat),.03,.5,.004,.012,3.,.22);
+      c=mix(c,bright,lu.x*.35*tm*u_dt*(1.-cap));
+      c*=1.-lu.y*.15*tm*u_dt;
+      // Small crisp white ovals, like those in Jupiter's turbulent belts
+      vec4 lc=ovals(vec2(lon,lat),.022,.13,.003,.009,7.,.07);
+      c=mix(c,bright*1.04,lc.x*(.35+.3*lc.w)*tm*u_dt*(1.-cap)*(.6+.4*fine));
+      c*=1.-lc.w*.12*tm*u_dt*fine;
+      // String of pearls: evenly spaced white anticyclones with a cyclone between each pair, as at 40 S on Jupiter (Sanchez-Lavega)
+      // Off: the string of pearls belongs to Jupiter
+      if(false){
+        vec3 hp=h33(vec3(u_so.x*.7+2.1,3.3,u_so.y*.5));
+        if(hp.x<.75){
+          float sgn=hp.y<.5?-1.:1.;
+          float n=floor(9.+5.*h33(vec3(hp.zy*7.,1.)).x);
+          float lcn=sgn*(.5+.16*hp.z);
+          float u=(lon+PI)/(2.*PI)*n,i0=floor(u);
+          for(int di=-1;di<=1;di++){
+            float ii=i0+float(di);
+            vec3 hq=h33(vec3(mod(ii,n),hp.z*9.,2.7));
+            float cx=(ii+.5+(hq.x-.5)*.3)/n*2.*PI-PI;
+            float a=.015+.009*hq.z,cy=lcn+.004*(hq.y-.5);
+            vec2 e=vec2(wr(lon-cx)*cos(cy),lat-cy)/vec2(a*1.5,a);
+            float rr=length(e);
+            float m=smoothstep(1.,.82,rr),rg=exp(-pow(rr-1.06,2.)*70.);
+            c=mix(c,bright*(1.08-.12*smoothstep(.2,1.,rr))*(.92+.14*gn(vec3(e*2.,hq.x*9.))),m*.68*(1.-cap));
+            c*=1.-rg*.16*(1.-cap);
+            // The cyclone halfway to the next oval is smaller and dark
+            vec2 e2=vec2(wr(lon-cx-PI/n)*cos(cy),lat-cy-.003*(hq.y-.5))/vec2(a*1.3,a*.8);
+            float r2=length(e2);
+            c=mix(c,c*.6,smoothstep(1.,.5,r2)*.8*(1.-cap)*(.8+.4*gn(vec3(e2*3.,hq.z*9.))));
+          }
+        }
+      }
+      // Thin bright cirrus streaks, mainly ice giants
+      float sk=smoothstep(.22,.5,fbm(vec3(pr.x*1.3,pr.y*22.,pr.z*1.3)+w3*.4,4));
+      float lm=(1.-po)*smoothstep(.15,.5,abs(L))*(1.-smoothstep(1.2,1.45,abs(L)))*(.4+.6*smoothstep(-.2,.4,gn(vec3(p.x*2.,L,p.z*2.)+17.)));
+      c=mix(c,mix(u_ca,vec3(1.),.4),sk*lm*clamp((u_ci-.3)*1.4,0.,1.)*.8);
+      // Jupiter equatorial hot spots (dark, cloud-free) and bright plumes between them
+      if(eqM>.5){
+        float hu=lon*u_hm/(2.*PI)+.12*gn(vec3(2.,2.,u_so.z));
+        float id=mod(floor(hu),u_hm);
+        vec3 hh3=h33(vec3(id,5.,u_so.z));
+        float dh=(fract(hu)-.5+.5*(hh3.x-.5))*(2.*PI/u_hm);
+        float sz=.7+.7*hh3.y;
+        float wz=(dh>0.?.065:.13)*sz;
+        float ragged=clamp(.65+.7*gn(vec3(lon*22.,lat*70.,3.))+.35*gn(vec3(lon*60.,lat*160.,6.)),0.,1.3);
+        // Taper to zero at the cell edge so neighbouring cells do not leave a seam
+        float hs=exp(-pow(dh/wz,2.)-pow((lat-u_hl-.01*kq*hh3.z)/(.03*kq*sz),2.))*ragged*(1.-smoothstep(.55,.9,abs(fract(hu)-.5)*2.))*u_hq;
+        float dp=(fract(hu+.5)-.5)*(2.*PI/u_hm);
+        float pl=exp(-pow(dp/.22,2.)-pow((lat-.68*u_hl-.2*dp)/(.03*kq),2.))*(.5+.7*smoothstep(.1,.7,nf+.5))*(1.-smoothstep(.55,.9,abs(fract(hu+.5)-.5)*2.))*u_hq;
+        c=mix(c,vec3(1.,.97,.93),clamp(pl,0.,1.)*.85);
+        c=mix(c,u_cb*.5*vec3(.88,.96,1.1),hs*.85);
+      }
+      // Neptune-like zones near 0, 20, 45 and 70 degrees, with a dark belt near 60 S, scaled by internal heat
+      if(u_cls>.5&&u_cls<1.5){
+        float ad=abs(lat)*57.2958,sh=mix(1.,.55,smoothstep(-.06,.06,lat));
+        float Z=exp(-pow(ad/7.,2.))+exp(-pow((ad-20.)/7.,2.))+exp(-pow((ad-45.)/8.,2.))+exp(-pow((ad-70.)/7.,2.));
+        c*=1.+(Z-.5)*.2*u_act*sh*(1.-capB);
+        c*=1.-.07*exp(-pow((ad-60.)/5.,2.))*step(lat,0.)*u_act;
+      }
+      if(u_sk>3.5){
+        // Uranus: a bright band near 45 S (old polar cap edge), a growing one near 45 N, broad faint equatorial clouds near 4 N
+        float ad2=lat*57.2958;
+        float bb=exp(-pow((ad2+45.)/4.5,2.))*1.+exp(-pow((ad2-44.)/4.5,2.))*.6;
+        c=mix(c,mix(u_ca,vec3(1.),.45),bb*.4*(1.-capB));
+        float eu=lon*9./(2.*PI)+.1*gn(vec3(1.,3.,u_so.z));
+        float de=(fract(eu)-.5)*(2.*PI/9.);
+        float eqc=exp(-pow(de/.11,2.)-pow((lat-.07)/.045,2.))*(.5+.5*smoothstep(.1,.6,nf+.5));
+        c=mix(c,mix(u_ca,vec3(1.),.5),eqc*.3);
+      }
+      // Oval storms
+      float st=clamp(u_con*2.,0.,1.);
+      vec4 ov=ovals(vec2(lon,lat),.12,.16*u_ov,.01,.035,1.,.22);
+      c=mix(c,bright,ov.x*.55*(.8+.4*nf)*(1.-cap));
+      c=mix(c,u_cs*1.1,ov.y*.7*(.8+.4*nf)*(1.-cap));
+      c=mix(c,u_cs,ov.z*.85*(.8+.4*nf)*(1.-cap));
+      c=mix(c,bright*.95,ov.w*.16*(1.-cap));
+      c*=1.-ov.w*.08;
+      // Large vortices: salmon core, dark moat, pale collar, turbulent wake
+      float big=smoothstep(.04,.07,vsz);
+      vec3 vcol=vs>0.?mix(bright*.95,u_cs,big):u_cb*.6;
+      float gdsK=step(1.5,u_sk)*step(u_sk,2.5)+step(3.5,u_sk);
+      if(u_sk>.5&&u_sk<1.5){
+        // Orange when the chromophore is thin, deep red when a tall storm carries it into strong UV
+        vec3 shd=mix(vec3(.88,.58,.34),vec3(.62,.18,.12),u_ssh);
+        vcol=mix(vcol,shd,.5*big*u_ssw);
+      }
+      if(gdsK>.5)vcol=u_cb*.34*vec3(.85,.95,1.15);
+      if(u_sk>2.5&&u_sk<3.5)vcol=u_cb*.7;
+      vec3 sal=u_sk>1.5?vec3(1.):mix(vec3(1.),vec3(1.05,.88,.8),u_ssw);
+      float colw=u_sk>1.5?.25:1.;
+      // Filled oval with a deeper core and lighter rim, keeping some cloud texture, then a bright collar around it
+      vec3 vin=mix(vcol,vec3(dot(vcol,vec3(.33))),.25)*mix(1.08,.82,smoothstep(.9,.0,vrr))*(.92+.16*vsp);
+      // Cream and tan swirls wind through the core, with a deeper tone at the centre, so the spot is not a flat disc
+      vec3 cream=mix(bright,mix(vec3(.93,.8,.62),vec3(.86,.62,.46),.5*u_ssh),.5);
+      float sw2=vspi;
+      cream=mix(bright,cream,step(.5,u_ssw));
+      vin=mix(vin,cream,(u_sk>.5&&u_sk<1.5?.85:.25)*(.25+.75*(1.-sw2))*smoothstep(1.1,.15,vrr));
+      vin*=.88+.24*sw2;
+      c=mix(c,mix(c*sal,vin,.5),vf*st);
+      c=mix(c,bright*1.02,vf*st*(1.-vspi)*.22*smoothstep(1.,.2,vrr));
+      // Pale collar separates the storm from its belt. Light noise keeps the edge uneven.
+      float jit=mix(1.,clamp(.8+.5*gn(vec3(eG*1.3,4.1))+.3*gn(vec3(eG*3.7,9.3)),0.,1.3),.35);
+      c=mix(c,bright*1.04,clamp(vcl,0.,1.)*.62*colw*jit*mix(.35,1.,big)*st);
+      c*=1.+clamp(-vcl,0.,1.)*-.25*st;
+      c*=1.-moat*.12*st;
+      c*=1.-exp(-pow((1.-vm)*3.,2.))*vr*.0;
+      c=mix(c,bright,vr*(1.-vm)*.3*st);
+      c=mix(c,u_cb*.8,wake*.3*(.4+.9*nf)*st);
+      // Filament: a thin thread of belt material leaves the storm's upper left, meanders, frays and breaks into puffs
+      if(eG.x<90.){
+        float fs=max(-eG.x,0.);
+        float wig=(.28*gn(vec3(fs*.8,1.3,u_so.z))+.12*gn(vec3(fs*2.6,4.1,2.)))*min(fs,3.)/3.;
+        float yc=1.4+.09*min(fs,8.)+wig;
+        float fn=eG.y-yc+.07*gn(vec3(fs*7.,eG.y*5.,2.5));
+        float fw=.2*(1.-.55*smoothstep(0.,9.,fs))*smoothstep(.15,.8,fs);
+        float core=exp(-pow(fn/max(fw,.01),2.)),halo=exp(-pow(fn/max(fw*3.5,.01),2.))*.35;
+        float along=smoothstep(.25,1.,fs)*exp(-fs*.09)*smoothstep(-.5,.2,gn(vec3(fs*2.1,7.,3.))+.3);
+        float fil=(core+halo)*along*u_gt;
+        c=mix(c,c*vec3(.46,.38,.33),clamp(fil*.8,0.,.62)*st);
+      }
+      if(gdsK>.5&&eG.x<90.){
+        // Bright companion clouds of methane ice, drawn out along the poleward rim of the dark spot
+        float side=u_sk>3.5?-1.:1.;
+        float cy2=exp(-pow((eG.y+1.3*side)/.32,2.));
+        float cx2=smoothstep(-1.9,-.3,eG.x)*smoothstep(2.4,.6,eG.x);
+        float strk=smoothstep(0.,.55,fbm(vec3(eG.x*1.5,eG.y*7.,3.7),3)+.2);
+        c=mix(c,vec3(.92,.96,1.),cy2*cx2*strk*.7);
+      }
+      if(u_sk>2.5&&u_sk<3.5){
+        // Convective eruption at the storm latitude, 34 N on Saturn: bright head, turbulent tail that wraps the latitude, dark region far behind
+        float xh=gcx-.42;
+        float dxe=mod(lon-xh,2.*PI);
+        float dl=lat-(u_scy+.018*gn(vec3(cos(lon-xh)*.9,sin(lon-xh)*.9,u_so.z)));
+        vec2 eh=vec2(wr(lon-xh)*cos(u_scy)/.29,dl/.08);
+        float hl=length(eh);
+        float tn=fbm(vec3(p.x*16.,L*42.,p.z*16.)+4.,5)*.5+.5;
+        float turb=smoothstep(.28,.62,tn);
+        float head=smoothstep(1.,.5,hl+.35*(tn-.5))*(.6+.4*turb);
+        float tail=exp(-pow(dl/(.07+.012*sin(lon-xh)),2.))*smoothstep(.1,.55,dxe)*smoothstep(6.,4.8,dxe)*exp(-dxe*.22)*turb;
+        float dkw=exp(-pow(dl/.075,2.))*smoothstep(2.4,4.2,dxe)*smoothstep(6.1,5.3,dxe);
+        c*=1.-.2*dkw;
+        c*=1.-.1*exp(-pow((hl-1.15)/.14,2.));
+        c=mix(c,vec3(1.,.98,.94),clamp(head*.95+tail*2.4,0.,1.)*.95);
+      }
+            // Polar cap in flat polar coordinates: no pinching, a frozen centre avoids a seam
+      if(cap>.002||modeP==2.){
+        vec2 xp=rpc*smoothstep(0.,3.,rpc/(PI/u_res.y))*vec2(cos(lon),sin(lon)*hemi);
+        float sw=rpc*9.+.6*gn(vec3(xp*3.,8.));xp=mat2(cos(sw*.25),-sin(sw*.25),sin(sw*.25),cos(sw*.25))*xp;
+        vec2 xw=xp+vec2(gn(vec3(xp*6.,1.5)),gn(vec3(xp*6.,4.5)))*.05;
+        xw+=vec2(gn(vec3(xw*22.,7.5)),gn(vec3(xw*22.,9.5)))*.012;
+        
+        float pn=fbm(vec3(xw*14.,3.3),4),pn2=fbm(vec3(xw*45.,6.1),2);
+        vec3 cpol=mix(u_cp*.86,u_cp*1.12+.02,smoothstep(.1,.75,pn*.9+pn2*.1+.5));
+        float pb2=.5+.5*sin(rpc*38.+3.*gn(vec3(xp*4.,2.)));
+        cpol=mix(cpol,mix(c,u_cp,.7)*(.88+.24*pb2),.15);
+        cpol=mix(cpol,cpol*vec3(.88,.97,1.12),smoothstep(.15,.6,gn(vec3(xp*2.5,6.))));
+        cpol=mix(cpol,cpol*vec3(1.08,1.0,.9),smoothstep(-.2,.5,gn(vec3(xp*5.,3.))));
+        vec4 pa=ovalsP(xw,.11,.45,.02,.045,11.+hemi*5.);
+        vec4 pb=ovalsP(xw,.05,.6,.007,.02,9.+hemi*5.);
+        float cm=0.,cr=0.,cs=0.,cmo=0.;
+        cm=(1.-plain)*max(pa.x,pb.x*.8);cr=(1.-plain)*max(pa.w,pb.w*.5);cs=(1.-plain)*max(pa.z,pb.z*.8);
+        float upo=step(3.5,u_sk)*step(0.,hemi);
+        cs=max(cs,upo*pb.x*1.1);
+        float capM=cap;
+        float ph=hemi*lon;
+        if(modeP==1.){
+          // Polygon jet: stationary Rossby wave of integer wavenumber on a polar jet
+          float m=cntP,sec=2.*PI/m;
+          float a=mod(ph+u_so.y,sec)-.5*sec;
+          float Rp=u_pr*.9*cos(PI/m)/cos(a)*(1.+.035*gn(vec3(cos(ph)*2.,sin(ph)*2.,5.)));
+          float d=rpc-Rp+.004*gn(vec3(xp*26.,2.))+.002*gn(vec3(xp*70.,4.));
+          capM=smoothstep(.04,-.03,d)*.9;
+          vec4 ey=cycV(xp,.05);
+          cm=max(cm*.6,ey.x);cs=max(cs*.5,ey.z);cr=max(cr*.5,ey.y);
+          cpol=mix(cpol,vec3(.34,.5,.6)*(.8+.4*pn),.4);
+          c=mix(c,bright*.98,exp(-pow((d-.01)/.045,2.))*.4);
+          c=mix(c,u_cp*.45,exp(-pow((d+.06)/.035,2.))*.3);
+        }else if(modeP==2.){
+          // Circumpolar cyclone ring around a central cyclone
+          float rc=u_pr*1.65,ac=rc*sin(PI/cntP)*.62;
+          // Flow around the cap shears into tangential spiral streaks
+          float ss=ph+8.*rpc;
+          cpol*=1.+fbm(vec3(rpc*34.,cos(ss)*2.2,sin(ss)*2.2)+3.,3)*.42+fbm(vec3(rpc*90.,cos(ss)*5.,sin(ss)*5.)+7.,2)*.12;
+          // A distinct cap edge with a dark band just outside it
+          float eR=rc+ac*2.1+.02,eg=rpc+.04*gn(vec3(xp*5.,3.))+.015*gn(vec3(xp*14.,5.));
+          capM=1.-smoothstep(eR-.025,eR+.015,eg);
+          c=mix(c,c*.8,exp(-pow((eg-eR-.05)/.035,2.))*.6);
+        }else if(modeP==3.){
+          vec4 cc=cycV(xp,.09);
+          cm=max(cm*.5,cc.x);cs=max(cs*.5,cc.z);cr=max(cr*.5,cc.y);
+        }
+        if(modeP==2.){
+          // Pale storms with bright rims and dark moats stand out from a darker, bluer field
+          // Bright cyclone cores with faint dark rims, then a grey cast
+          // Let the planet's own cloud texture and warm tones carry through the cap
+          // Juno-style blue: keep the cloud texture's brightness but shift the hue to teal and blue
+          float lm=dot(c,vec3(.33));
+          cpol=mix(cpol,vec3(.7,.85,1.0)*(.28+.6*lm)*(.85+.3*fbm(vec3(xw*9.,2.2),3)),.9);
+          float pc=clamp(pcy,0.,1.);
+          cpol=mix(cpol,mix(cpol,vec3(.82,.92,1.),.55),pc*.65);
+          cpol*=1.-.15*(clamp(pcy*1.8,0.,1.)-pc);
+          
+        }else{
+          if(plain>.5){
+            // Calm polar hood: smooth tangential streaks over the planet's own tones, no random blobs
+            float s2=ph+6.*rpc;
+            float st=fbm(vec3(rpc*30.,cos(s2)*1.6,sin(s2)*1.6)+9.,3);
+            cpol=mix(u_cp,c,.55)*(1.+.16*st)*(1.+.08*(1.-rpc/.7));
+          }
+          cpol=mix(cpol,u_cp*.5,cm*.55);
+          cpol=mix(cpol,bright,cs*.5);
+          cpol=mix(cpol,bright*.9,cr*.4);
+        }
+        c=mix(c,cpol,capM*.9);
+      }
+      em=u_em*u_emi*.25*(.5-.5*B);
+    }
+    c=mix(c,bright,.3*u_sl*exp(-pow(L/.7,2.)));
+    // Season: the summer hemisphere gets more haze and a warm tint, the winter one a clearer, bluer look (Saturn's north before and after 2009)
+    float sm=tanh(2.5*L)*clamp(u_sea*2.5,-1.,1.)*(1.-smoothstep(300.,600.,u_te));
+    c=mix(c,c*vec3(1.1,1.,.82),.35*max(sm,0.));
+    c=mix(c,c*vec3(.9,.98,1.12),.35*max(-sm,0.));
+    // Periapsis shockwave: a bright compression ridge, a dark lane behind it and a turbulent wake. It fades toward the poles.
+    if(u_shi>.003){
+      float cl2=cos(L);
+      float dl=lon-u_shl-.4*cl2*cl2+.06*gn(p*5.+7.);
+      dl=atan(sin(dl),cos(dl));
+      // Arc distance across the front: it widens toward the poles instead of fading
+      float sd=dl*cl2;
+      float am=u_shi;
+      float wf=.03+.02*u_shi;
+      float ridge=exp(-pow(sd/wf,2.));
+      float lane=exp(-pow((sd+wf*2.4)/(wf*1.3),2.));
+      float wl=.2+.4*u_shi;
+      float wake=smoothstep(-wl,-.05,sd)*(1.-smoothstep(-.06,0.,sd))*(1.-smoothstep(1.9,3.,abs(dl)));
+      float tb=fbm(vec3(p.x*18.,p.y*40.,p.z*18.)+u_ho*.2,4);
+      // Hot gas swept behind the front glows deep red when the periapsis heating is strong (thermal maps of HD 80606 b near periapsis)
+      float hw=smoothstep(-wl*1.6,-.1,sd)*(1.-smoothstep(-.1,.05,sd))*(1.-smoothstep(1.9,3.,abs(dl)));
+      float gl=hw*(.55+.9*(fbm(vec3(p.x*7.,p.y*16.,p.z*7.)+u_ho*.3,4)+.35));
+      em+=vec3(.85,.16,.04)*max(gl,0.)*am*u_shg*1.1;
+      c=mix(c,mix(c,vec3(.98,.95,.9),.55)*1.12,ridge*am*.9);
+      c*=1.-lane*am*.3;
+      c*=1.+wake*am*.35*tb;
+      c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),wake*am*.25);
+    }
+    c*=1.+u_hs*sin(L)+.07*gn(p*1.3+4.);
+  }
+  // Haze layer: own seed offset, thicker toward poles, softens cloud contrast
+  float hn=fbm(p*1.3+u_ho,3)*.5+.5;
+  float tau=u_ht*(.55+.9*hn)*(1.+u_hp*smoothstep(.2,1.5,abs(L)));
+  // Cap haze opacity so thick-haze planets keep faint banding and mottling
+  float a=min(1.-exp(-tau),.8);
+  c=mix(c,mix(u_cb,u_cz,.5),a*.55);
+  c=mix(c,u_hz,a*.7);
+  c=clamp(c+em,0.,1.);
+  c+=(h33(vec3(fc,1.)).x-.5)/255.;
+  o=vec4(c,1.);
+}`;
+
+        // Sphere preview: ray-sphere in one fragment shader, texture sampled by lon and lat
+        const metEnh = (d) => {
+          if (d.bd) return Math.pow(10, d.bz || 0);
+          const Te = Math.pow((d.pt || 0) ** 4 + (d.pi || 0) ** 4, 0.25),
+            rho = d.pm / ((4 / 3) * Math.PI * d.pr ** 3) / 1000;
+          const pd =
+            sstep(0.5, 0.15, rho) *
+            (1 - sstep(30 * E.Me, 100 * E.Me, d.pm)) *
+            (1 - sstep(800, 1100, Te));
+          const base =
+            Math.pow(clamp((3 * E.Mj) / d.pm, 1, 300), 1 - pd) *
+            Math.pow(10, pd);
+          return clamp(base * Math.pow(10, 0.3 * (d.sz || 0)), 0.3, 600);
+        };
+        return { E, solveBD, makeParams, FS };
+      })();
+    </script>
     <script>
       "use strict";
       const G = 6.6743e-11,
@@ -904,26 +4005,6 @@
         return [lut[4 * i], lut[4 * i + 1], lut[4 * i + 2]];
       };
 
-      // L dwarf colour. Sodium and potassium remove yellow and green light, leaving red to magenta.
-      // The 1700 K point follows Burrows et al. 2001 for an L5. The others are estimates.
-      function dwarfColour(T) {
-        const rows = [
-          [1300, 0.9, 0.28, 0.5],
-          [1700, 1, 0.3, 0.42],
-          [2000, 1, 0.34, 0.3],
-          [2300, 1, 0.43, 0.25],
-        ];
-        const i = Math.max(
-          1,
-          rows.findIndex((row) => row[0] >= T),
-        );
-        const a = rows[i - 1],
-          b = rows[i],
-          x = clamp((T - a[0]) / (b[0] - a[0]), 0, 1);
-        return [1, 2, 3].map((k) => (a[k] + (b[k] - a[k]) * x) ** 2.2);
-      }
-
-      // Rough spectral subtype from temperature
       function lType(T) {
         const scale = [
           2250, 2100, 1960, 1830, 1700, 1590, 1490, 1420, 1370, 1320,
@@ -1502,26 +4583,8 @@
             );
         }
 
-        // L dwarf weather: cloud contrast, band count and oval storms
-        let camp = 0,
-          bands = 0;
-        if (ld) {
-          // Low gravity L dwarfs tend to vary more (Metchev et al. 2015)
-          camp =
-            0.027 * (0.7 + 0.5 * sstep(2200, 1700, T)) * (logg < 4.8 ? 1.4 : 1);
-          bands = clamp(6 * Math.sqrt(0.2 / P), 3, 14);
-          const count = 3 + Math.floor(r() * 6);
-          for (let i = 0; i < count; i++) {
-            const lat = Math.asin(1.8 * r() - 0.9);
-            // Most storms are thick dark cloud, a few are bright gaps
-            add(
-              unit(lat, r() * 2 * Math.PI),
-              0.03 + 0.13 * r() ** 2,
-              5,
-              (r() < 0.7 ? -1 : 1) * camp * (1 + r()),
-            );
-          }
-        }
+        // L dwarfs get their clouds from the gas giant generator's brown dwarf model
+        const bd = ld ? brownDwarf(s, T, R, seed) : null;
         // Neutron star surface away from the hot spots is far colder
         const base = type === "ns" ? T * 0.3 : T;
         const puls = type === "wd" && T > 10500 && T < 12800 ? 0.025 : 0;
@@ -1538,15 +4601,13 @@
           if (p[4] === 1 || p[4] === 3 || p[4] === 4) temps.push(p[5]);
         }
         const swing = Math.max(
-          granCon * 1.5 + giant * 0.12 + puls + wind + camp * 2,
+          granCon * 1.5 + giant * 0.12 + puls + wind,
           0.02,
         );
         return {
           s,
           ld,
-          camp,
-          bands,
-          ldCol: ld ? dwarfColour(T) : [0, 0, 0],
+          bd,
           flare,
           T,
           base,
@@ -1586,8 +4647,10 @@ precision highp sampler2D;
 uniform vec2 res; uniform float y0, base, granF, granCon, giant, wind, puls, tlo, thi, expo, norm, carbon;
 uniform float gd[33];
 uniform int mode, nspot, nstar;
-uniform float ld, camp, bands;
-uniform vec3 ldCol;
+uniform float ld;
+uniform sampler2D pic;
+uniform vec3 picMean;
+vec2 puv;
 uniform vec3 off, tint;
 uniform sampler2D lut, spot;
 out vec4 o;
@@ -1624,12 +4687,15 @@ vec3 shade(float T){
   vec3 star=bb(T)*tint*norm;
   if(ld<.5)return star*expo;
   // Visible light climbs steeply with temperature. Flares turn blue-white.
-  return mix(ldCol*.8*pow(T/base,5.),star,smoothstep(2600.,3600.,T))*expo;
+  vec3 cloud=pow(texture(pic,puv).rgb,vec3(2.2));
+  if(mode==1){vec3 w=vec3(.2126,.7152,.0722);cloud*=pow(max(dot(cloud,w),1e-5)/max(dot(picMean,w),1e-5),1.2);}
+  return mix(cloud/.95,star,smoothstep(2600.,3600.,T))*expo;
 }
 // Temperature and facula strength at one point of the map
 vec2 sampleAt(vec2 fc){
   float lon=(fc.x/res.x-.5)*2.*PI, lat=(fc.y/res.y-.5)*PI;
   vec3 p=vec3(cos(lat)*cos(lon),sin(lat),-cos(lat)*sin(lon));
+  puv=fc/res;
   float px=2.*PI/res.x;
   float col=(PI*.5-abs(lat))/(PI*.5)*32.;
   int k=min(int(col),31);
@@ -1649,18 +4715,6 @@ vec2 sampleAt(vec2 fc){
     vec3 q=p*2.2+off;
     q+=.55*vec3(fbm(q),fbm(q+11.),fbm(q+23.));
     T*=1.+giant*(.11*cells(q)+.09*fbm(q*2.3));
-  }
-  if(ld>.5){
-    vec3 q=p*3.+off;
-    float y=p.y+.05*fbm(q*1.5);
-    float lon1=atan(-p.z,p.x);
-    // Zonal bands carry planet-wide waves (Apai et al. 2017)
-    float band=gn(vec3(y*bands,off.y,off.z))+.5*gn(vec3(y*bands*2.3,off.z,3.));
-    float wave=cos(2.*lon1+9.*gn(vec3(y*bands*.7,7.,off.x)));
-    vec3 warp=vec3(fbm(q*2.),fbm(q*2.+5.),fbm(q*2.+9.));
-    float patches=fbm(vec3(q.x,q.y*2.5,q.z)*2.2+1.4*warp);
-    float fine=fbm(vec3(q.x,q.y*3.,q.z)*6.+3.*warp);
-    T*=1.+camp*(band*(1.+.6*wave)+1.3*patches+.55*fine);
   }
   if(wind>0.)T*=1.+wind*2.*fbm(p*7.+off+fbm(p*3.+off));
   // Dipole-like g-mode pattern (l=2, m=1)
@@ -1718,12 +4772,6 @@ vec2 sampleAt(vec2 fc){
       fac=max(fac,(1.-smoothstep(r*1.4,r*3.3,dd))*smoothstep(0.,.4,gn(p*(5./r)+2.)+.1));
     }else if(kind==1){
       T=mix(T,b.y,1.-smoothstep(r*.55,r*1.25,dd));
-    }else if(kind==5){
-      // Oval storm, stretched east to west, with swirled edges
-      vec3 east=normalize(cross(vec3(0.,1.,0.),a.xyz)),north=cross(a.xyz,east),v=p-a.xyz;
-      vec2 e=vec2(dot(v,east)/1.7,dot(v,north))/r;
-      float rim=length(e)+.45*fbm(p*(2.5/r)+off);
-      T*=1.+b.y*(1.-smoothstep(.55,1.15,rim))*(1.+.5*gn(vec3(rim*4.,off.x,off.y)));
     }else if(kind==2){
       T*=1.+b.y*(1.-smoothstep(r*.3,r*1.3,d*(1.+.5*gn(p*3.+off))));
     }else if(kind==4){
@@ -1769,7 +4817,11 @@ void main(){
     o=vec4(floor(v/256.)/255.,mod(v,256.)/255.,mean.y,1.);
     return;
   }
-  if(mode==2){o=vec4(vec3(clamp((mean.x-tlo)/(thi-tlo),0.,1.)),1.);return;}
+  // Cloud maps have no temperature field, so grey mode shows brightness
+  if(mode==2){
+    float v=ld>.5?dot(texture(pic,fc/res).rgb,vec3(.2126,.7152,.0722)):clamp((mean.x-tlo)/(thi-tlo),0.,1.);
+    o=vec4(vec3(v),1.);return;
+  }
   vec3 c=mix(sum*12.92,1.055*pow(sum,vec3(1./2.4))-.055,step(.0031308,sum));
   o=vec4(c+(h33(vec3(fc,1.)).x-.5)/255.,1.);
 }`;
@@ -1777,11 +4829,10 @@ void main(){
       // Ray traces an oblate star, with light bending for compact objects
       const BALL = `#version 300 es
 precision highp float;
-uniform highp sampler2D t; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
+uniform highp sampler2D t; uniform sampler2D pic; uniform vec3 picMean; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
 uniform vec3 tint;
-uniform float zoom, ld, teff, base, tlo, thi;
+uniform float zoom, ld, base, tlo, thi;
 uniform int mode, ss;
-uniform vec3 ldCol;
 uniform int npt;
 uniform vec4 pts[104];
 out vec4 o;
@@ -1810,7 +4861,8 @@ vec3 surface(vec2 s){
   float lat=asin(clamp(n.y,-1.,1.)),lon=atan(-n.z,n.x);
   vec3 tx=textureLod(t,vec2(lon/(2.*PI)+.5,lat/PI+.5),0.).rgb;
   float T=300.*exp((tx.r*65280.+tx.g*255.)/65535.*log(1e7/300.));
-  if(mode==2)return vec3(clamp((T-tlo)/(thi-tlo),0.,1.));
+  vec2 uv=vec2(lon/(2.*PI)+.5,lat/PI+.5);
+  if(mode==2)return ld>.5?vec3(dot(textureLod(pic,uv,0.).rgb,vec3(.2126,.7152,.0722))):vec3(clamp((T-tlo)/(thi-tlo),0.,1.));
   if(mode==1)T=max(base+(T-base)*3.,800.);
   // Gravitational redshift
   T*=sqrt(1.-u);
@@ -1819,7 +4871,13 @@ vec3 surface(vec2 s){
   for(int i=0;i<3;i++)c[i]=planck(top,wl[i])/planck(5772.,wl[i]);
   c*=1.+tx.b*.25*(1.-mu)*limb;
   c*=tint*norm*expo;
-  if(ld>.5)c=mix(ldCol*.8*pow(top/teff,5.)*expo,c,smoothstep(2600.,3600.,T));
+  if(ld>.5){
+    vec3 cloud=pow(textureLod(pic,uv,0.).rgb,vec3(2.2));
+    if(mode==1){vec3 w=vec3(.2126,.7152,.0722);cloud*=pow(max(dot(cloud,w),1e-5)/max(dot(picMean,w),1e-5),1.2);}
+    // Clouds keep their own colour, darker toward the limb. Flares glow on top.
+    float dim=mix(1.,.35+.65*mu,limb);
+    c=mix(cloud/.95*dim*expo,c,smoothstep(2600.,3600.,T));
+  }
   c/=max(1.,max(c.r,max(c.g,c.b)));
   c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
   return c;
@@ -1917,6 +4975,171 @@ void main(){
         $("lprog").value = 0.3 + 0.7 * x;
       }
 
+      // Runs the gas generator's model, then adds a long lived storm when the physics allows one
+      function brownDwarf(s, T, R, seed) {
+        const age = readAge();
+        const input = {
+          pm: s.M * MS,
+          pi: T,
+          pr: R,
+          pw: s.P * 86400,
+          ae: age === null ? null : age * 3.15576e16,
+        };
+        const pm = GasBD.makeParams(GasBD.solveBD(input).d, seed);
+        const q = rng(seed + "storm");
+        // Rossby deformation radius at mid latitudes, with the wave speed Tan and Showman 2021 fitted
+        const f = ((4 * Math.PI) / (s.P * 86400)) * 0.64;
+        const size = 2170 / f / R;
+        // Hot dwarfs damp eddies fast (Zhang and Showman 2014). Fast spin shrinks vortices. Cut offs are estimates.
+        const storm = T <= 1700 && size >= 0.07 && pm.cl === 0;
+        if (storm) {
+          const nbC = Math.PI / pm.pr;
+          const sb = clamp(size, 0.09, 0.15);
+          // Poleward of the equatorial wave zone
+          let lat = ((q() < 0.5 ? -1 : 1) * (30 + 18 * q()) * Math.PI) / 180;
+          // Bend the bands so a light zone crosses the storm
+          const t0 = (lat / Math.PI) * nbC;
+          let k = Math.floor(t0);
+          if (((k % 2) + 2) % 2 > 0.5) k += t0 - k > 0.5 ? 1 : -1;
+          const dz = k + 0.5 - t0;
+          lat += (0.5 * dz * Math.PI) / nbC;
+          Object.assign(pm, {
+            sk: 1,
+            nv: 1,
+            scy: lat,
+            tsh: 0.5 * dz,
+            sa: clamp(sb * (1.5 + 0.5 * q()), 0.12, 0.3),
+            sb,
+            irr: 0.35 + 0.4 * q(),
+            ssh: 0.5,
+            ssw: 0,
+            gt: 0,
+            con: Math.max(pm.con, 0.5),
+          });
+        }
+        return { pm, storm };
+      }
+
+      let gasGl;
+      const picCv = document.createElement("canvas"),
+        gasCv = document.createElement("canvas");
+
+      async function renderClouds(pm, W, H) {
+        if (!gasGl) gasGl = setup(gasCv, GasBD.FS);
+        const { gl, loc } = gasGl,
+          id = job,
+          th = Math.min(H, Math.max(32, Math.floor(8e5 / W)));
+        picCv.width = W;
+        picCv.height = H;
+        gasCv.width = W;
+        gasCv.height = th;
+        const ctx = picCv.getContext("2d");
+        const set = (name, ...v) =>
+          gl["uniform" + v.length + "f"](loc(name), ...v);
+        set("u_res", W, H);
+        set("u_so", ...pm.so.slice(0, 3));
+        set("u_ho", ...pm.so.slice(3));
+        for (const k of ["cp", "pol", "cz", "cb", "ca", "cs", "hz", "em", "cc"])
+          set("u_" + k, ...pm[k]);
+        for (const k of [
+          "sk",
+          "cls",
+          "te",
+          "act",
+          "pr",
+          "ht",
+          "emi",
+          "nb",
+          "con",
+          "nv",
+          "fs",
+          "bw",
+          "wind",
+          "tl",
+          "cl",
+          "hp",
+          "dt",
+          "ov",
+          "ci",
+          "hs",
+          "dr",
+          "hoff",
+          "sl",
+          "wc",
+          "wb",
+          "sea",
+          "sa",
+          "sb",
+          "ssh",
+          "ssw",
+          "shl",
+          "shi",
+          "shg",
+          "scy",
+          "tsh",
+          "hq",
+          "hm",
+          "hl",
+          "gt",
+          "irr",
+          "cv",
+          "cvd",
+          "cvn",
+        ])
+          set("u_" + k, pm[k]);
+        for (let y = 0; y < H; y += th) {
+          if (id !== job) return false;
+          const rows = Math.min(th, H - y);
+          gl.viewport(0, 0, W, rows);
+          set("u_y0", y);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          ctx.drawImage(gasCv, 0, th - rows, W, rows, 0, H - y - rows, W, rows);
+          busy("Building clouds", (y + rows) / H);
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        gasCv.width = gasCv.height = 1;
+        return id === job;
+      }
+
+      // Average cloud colour in linear light, for the enhanced mode
+      function cloudMean() {
+        const c = document.createElement("canvas");
+        c.width = 64;
+        c.height = 32;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(picCv, 0, 0, 64, 32);
+        const px = ctx.getImageData(0, 0, 64, 32).data;
+        const sum = [0, 0, 0];
+        for (let i = 0; i < px.length; i += 4)
+          for (let k = 0; k < 3; k++) sum[k] += (px[i + k] / 255) ** 2.2;
+        return sum.map((v) => v / 2048);
+      }
+
+      // Copies the cloud picture into a texture on slot 1 or 2 of a context
+      function loadPic(gl, tex, slot) {
+        gl.activeTexture(gl.TEXTURE0 + slot);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          picCv,
+        );
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        for (const [k, v] of [
+          ["MIN_FILTER", "LINEAR"],
+          ["MAG_FILTER", "LINEAR"],
+          ["WRAP_S", "REPEAT"],
+          ["WRAP_T", "CLAMP_TO_EDGE"],
+        ])
+          gl.texParameteri(gl.TEXTURE_2D, gl["TEXTURE_" + k], gl[v]);
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      let picMap, picBall;
+
       async function renderTiles(m, W, H, mode, out) {
         const { gl, loc } = mapGl,
           id = job;
@@ -1961,8 +5184,7 @@ void main(){
         gl.uniform1f(loc("expo"), +$("expo").value);
         gl.uniform1f(loc("norm"), m.norm);
         gl.uniform1f(loc("ld"), m.ld ? 1 : 0);
-        for (const k of ["camp", "bands"]) gl.uniform1f(loc(k), m[k]);
-        gl.uniform3fv(loc("ldCol"), m.ldCol);
+        gl.uniform3fv(loc("picMean"), m.picMean || [0, 0, 0]);
         for (let y = 0; y < H; y += th) {
           if (id !== job) return false;
           const rows = Math.min(th, H - y);
@@ -2028,13 +5250,8 @@ void main(){
         gl.uniform1f(loc("norm"), 1 / Math.max(...c));
         gl.uniform1f(loc("expo"), +$("expo").value);
         gl.uniform3fv(loc("tint"), cur.tint);
+        gl.uniform3fv(loc("picMean"), cur.picMean || [0, 0, 0]);
         gl.uniform1f(loc("ld"), cur.ld ? 1 : 0);
-        // Limb darkening off uses the disk average, which equals Teff
-        gl.uniform1f(
-          loc("teff"),
-          cur.T * ($("limb").checked ? 1.25 ** 0.25 : 1),
-        );
-        gl.uniform3fv(loc("ldCol"), cur.ldCol);
         gl.uniform1i(loc("mode"), cur.mode);
         for (const k of ["base", "tlo", "thi"]) gl.uniform1f(loc(k), cur[k]);
         // Columns of the rotation matrix turn star coordinates into view coordinates
@@ -2180,7 +5397,15 @@ void main(){
           );
         if (m.ld)
           list.push(
-            "The stripes are cloud bands, and the ovals are storms. Thick clouds of silicate and iron look darker. Gaps show hotter, brighter layers below.",
+            "The stripes are cloud bands, and the small ovals are short lived storms. The colours are estimates.",
+          );
+        if (m.ld && m.bd.storm)
+          list.push(
+            "The large swirled oval is a long lived storm. This dwarf is cool enough and spins slowly enough for one. Models allow such storms, but nobody has confirmed one.",
+          );
+        if (m.ld && !m.bd.storm)
+          list.push(
+            `No giant storm: ${m.T > 1700 ? "above 1,700 K, heat loss damps storms fast" : "fast spin keeps storms small"}.`,
           );
         if (m.wind > 0.01)
           list.push(
@@ -2227,6 +5452,17 @@ void main(){
             H = W / 2;
           map.width = W;
           map.height = H;
+          if (m.bd) {
+            const BW = Math.min(
+              W,
+              mapGl.gl.getParameter(mapGl.gl.MAX_TEXTURE_SIZE),
+              ball.gl.getParameter(ball.gl.MAX_TEXTURE_SIZE),
+            );
+            if (!(await renderClouds(m.bd.pm, BW, BW / 2))) return;
+            m.picMean = cloudMean();
+            loadPic(mapGl.gl, picMap, 2);
+            loadPic(ball.gl, picBall, 1);
+          }
           if (!(await renderTiles(m, W, H, +$("mode").value, mapCtx))) return;
           const PW = Math.min(
             W,
@@ -2580,6 +5816,10 @@ void main(){
           spotTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
           gl.uniform1i(loc("lut"), 0);
           gl.uniform1i(loc("spot"), 1);
+          gl.uniform1i(loc("pic"), 2);
+          picMap = gl.createTexture();
+          picBall = ball.gl.createTexture();
+          ball.gl.uniform1i(ball.loc("pic"), 1);
           ballTex = ball.gl.createTexture();
           ball.gl.bindTexture(ball.gl.TEXTURE_2D, ballTex);
           for (const [k, v] of [
