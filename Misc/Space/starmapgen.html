@@ -754,6 +754,13 @@
           shape, height and brightness are estimates. Maps stay flat.
         </p>
         <p>
+          Starspots: the umbra covers about a fifth of each mature spot by area.
+          Sunspots average 15 to 18 percent (Jha et al. 2019). The penumbra has
+          radial fibres and ragged edges, and large spots carry light bridges.
+          Spots larger than any sunspot use the same shape, since no telescope
+          resolves starspot detail.
+        </p>
+        <p>
           Accretion spots: a hot core inside a cooler rim (Ingleby et al. 2013),
           bent into a bow around the magnetic pole (Romanova et al. 2004). Flare
           ribbons: a bright leading edge with compact kernels and a cooling
@@ -4242,7 +4249,8 @@ void main(){
           herbst + coolShare * Math.min(0.86 * T - herbst, 0),
           T - 150,
         );
-        let cover = 0;
+        let cover = 0,
+          polar = false;
         if (cool) {
           cover = 0.25 * Math.min(1, (ro / 0.13) ** -1.82);
           // Only slow rotators like the Sun show a clear cycle
@@ -4262,6 +4270,7 @@ void main(){
           if (fast || (ro < 0.35 && !full)) {
             const rad = clamp(0.1 + 0.8 * cover, 0.08, 0.3);
             if (cover > 0.02) {
+              polar = true;
               add(
                 unit(((74 + 8 * r()) * Math.PI) / 180, r() * 2 * Math.PI),
                 rad,
@@ -4626,7 +4635,7 @@ void main(){
         const temps = [base * Math.min(...dark), base * Math.max(...dark)];
         for (const p of spots) {
           if (p[4] === 0) temps.push(p[5]);
-          if (p[4] === 1 || p[4] === 3 || p[4] === 4) temps.push(p[5]);
+          if (p[4] === 1 || p[4] >= 3) temps.push(p[5]);
         }
         const swing = Math.max(
           granCon * 1.5 + giant * 0.12 + puls + wind,
@@ -4637,6 +4646,7 @@ void main(){
           ld,
           bd,
           flare,
+          polar,
           T,
           base,
           g,
@@ -4727,7 +4737,8 @@ vec2 sampleAt(vec2 fc){
   float px=2.*PI/res.x;
   float col=(PI*.5-abs(lat))/(PI*.5)*32.;
   int k=min(int(col),31);
-  float T=base*mix(gd[k],gd[k+1],col-float(k));
+  float local=mix(gd[k],gd[k+1],col-float(k));
+  float T=base*local;
   float fac=0.,covered=0.;
   // Cells near pixel size look like noise, so they fade to their mean
   if(granCon>0.){
@@ -4781,17 +4792,30 @@ vec2 sampleAt(vec2 fc){
     dir+=.04*gn(p*(6./r)+off);
     if(kind==0){
       // Real outlines have lobes, not clean circles
-      dd*=1.+.38*gn(p*(1.4/r)+off+4.);
-      float pen=1.-smoothstep(r-soft,r+soft,dd);
-      // Umbrae sit off centre and often split inside one penumbra
-      float du=dd*max(.2,1.+1.1*gn(p*(2.3/r)+off+9.)+.45*gn(p*(5./r)+off));
-      du+=.22*r*gn(p*(1.1/r)+off+17.);
-      float um=(1.-smoothstep(r*shape.w-soft,r*shape.w+soft,du))*(1.-smoothstep(r*.72,r*.95,dd))*step(shape.w,.99);
+      dd*=1.+.34*gn(p*(1.4/r)+off+4.);
+      // Granules and filament ends leave both boundaries jagged
+      float jag=smoothstep(3.,12.,r/px);
+      dd*=1.+jag*(.09*gn(p*(8./r)+off)+.05*gn(p*(19./r)+off));
+      // Radial fibres, as fine as the map resolves
+      float fibres=clamp(r/px*.45,9.,38.);
+      vec3 fp=dir*fibres+vec3(rho*2.2)+a.xyz*31.;
+      float fib=(gn(fp)+.55*gn(fp*2.1+5.))*smoothstep(7.,22.,r/px);
+      float pen=1.-smoothstep(r-soft,r+soft,dd*(1.+.05*fib));
+      // The umbra follows the outline, so the penumbra keeps a fairly even width
+      float du=dd*(1.+.22*gn(p*(3.4/r)+off+9.)+.24*gn(p*(1.7/r)+off+41.)+.11*fib)+.08*r*gn(p*(1.1/r)+off+17.);
+      float um=(1.-smoothstep(r*shape.w*1.1-soft,r*shape.w*1.1+soft,du))*step(shape.w,.99);
+      // Broken, grainy light bridges cross parts of some large umbrae
+      float lane=abs(gn(p*(1.2/r)+off+31.)+.07*gn(p*(13./r)+off));
+      float part=smoothstep(.0,.35,gn(p*(2.3/r)+off+50.));
+      // About one large spot in three has a full split
+      float split=step(.68,fract(a.x*91.7+a.z*47.3));
+      um*=1.-mix(.45+.35*gn(p*(28./r)+off),1.,split)*(1.-smoothstep(.02,.09,lane))*max(part,split)*smoothstep(.025,.07,r);
       um=max(um,step(.99,shape.w)*pen);
-      float thin=clamp(min(r/.035,r/px/40.),1.,3.);
-      float fine=mix(.3,1.,smoothstep(3600.,5200.,base));
-      float fil=1.+fine*detail*(.017*gn(dir*14.*thin+vec3(rho*2.)+off)+.008*gn(dir*25.*thin+vec3(rho*4.)));
-      float t=mix(T,b.z*fil,pen);
+      float fine=mix(.55,1.,smoothstep(3600.,5200.,base));
+      // Bright grains sit at the inner ends of the fibres
+      float grain=smoothstep(.1,.55,fib)*(1.-smoothstep(shape.w*1.2,shape.w*1.2+.3,rho));
+      float fil=1.+fine*(.042*fib+.03*grain+.018*gn(p*(13./r)+off)*jag);
+      float t=mix(T,b.z*fil*local,pen);
       if(um>0.){
         // Umbra: darkest core, patchy field, light bridges and bright dots. 0 is umbra, 1 is penumbra.
         float f=-.14+.3*smoothstep(.08,.5,dd/r)+.45*fbm(p*(6./r)+off);
@@ -4802,8 +4826,8 @@ vec2 sampleAt(vec2 fc){
           // Only large spots carry a light bridge
           f+=(.3+.12*gn(p*(30./r)))*(1.-smoothstep(.02,.08,line))*smoothstep(30.,60.,r/px)*smoothstep(.022,.04,r);
         }
-        f+=.35*fine*smoothstep(.25,.6,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
-        t=mix(t,b.y+(b.z-b.y)*clamp(f,-.18,.8),um);
+        f+=.42*fine*smoothstep(.2,.55,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
+        t=mix(t,(b.y+(b.z-b.y)*clamp(f,-.18,.8))*local,um);
       }
       spotT=min(spotT,t);
       covered=max(covered,pen);
@@ -4854,7 +4878,8 @@ vec2 sampleAt(vec2 fc){
     }
   }
   if(nstar==nspot)T=spotT;
-  return vec2(T,fac*(1.-covered));
+  // Faculae brighten G and K stars, while red dwarf faculae are neutral or dark (Norris et al. 2023)
+  return vec2(T,fac*(1.-covered)*smoothstep(3900.,5000.,base));
 }
 void main(){
   vec2 fc=gl_FragCoord.xy+vec2(0.,y0);
@@ -5450,7 +5475,7 @@ void main(){
           list.push(
             "The dark spots are starspots. Magnetic fields slow the flow of heat, so these areas stay cooler. The darkest centre is the umbra and the paler ring is the penumbra.",
           );
-        if (spots.some((p) => Math.abs(p[1]) > 0.93 && p[3] > 0.07))
+        if (m.polar)
           list.push(
             "The large spot near one pole is a polar spot, seen on fast spinning stars.",
           );
