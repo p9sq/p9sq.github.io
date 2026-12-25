@@ -684,6 +684,9 @@
               Tauri)</label
             >
             <label class="check"
+              ><input id="jets" type="checkbox" /> Jets (T Tauri)</label
+            >
+            <label class="check"
               ><input id="limb" type="checkbox" checked /> Limb darkening</label
             >
           </figure>
@@ -774,11 +777,14 @@
           (Muzerolle et al. 2003 measure 7 to 32, Isella and Natta 2005 for the
           shape). The surface flares outward and scatters starlight. The inner
           edge warps toward the magnetic equator, and gas falls in two curved
-          sheets along a tilted dipole field (Romanova et al. 2003). Fast
-          spinning stars hold prominences near the orbit which matches the spin
-          (Jardine and van Ballegooijen 2005), others show low hedgerows like
-          the Sun. Positions, counts and brightness are estimates, and the disk
-          is much brighter than in a true exposure.
+          sheets along a tilted dipole field (Romanova et al. 2003). Turbulence
+          and spiral waves make the disk uneven. Jets start as wide cones and
+          narrow into beams far outside this view (Frank et al. 2014). Their
+          twists and clumps are estimates. Fast spinning stars hold prominences
+          near the orbit which matches the spin (Jardine and van Ballegooijen
+          2005), others show low hedgerows like the Sun. Positions, counts and
+          brightness are estimates, and the disk is much brighter than in a true
+          exposure.
         </p>
         <p>
           Accretion spots: a hot core inside a cooler rim (Ingleby et al. 2013),
@@ -4235,7 +4241,7 @@ void main(){
           const lean = foot - 0.55 * p[3];
           const axis = mix(c, Math.cos(lean), v, -Math.sin(lean));
           const side = unitVec(mix(c, 1, axis, -dot(c, axis)));
-          out.disk = { rm, rd, out: rd + 7, axis, side };
+          out.disk = { rm, rd, out: rd + 12, axis, side, seed: r() * 40 };
         }
         if (!cool || cover <= 0) return out;
 
@@ -5092,6 +5098,7 @@ uniform int mode, ss;
 uniform int npt;
 uniform vec4 pts[104];
 uniform highp sampler2D gas; uniform int ngas; uniform vec3 diskR, diskTint, magA, magE;
+uniform float diskSeed, showDisk, showJet;
 float hash3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float vn(vec3 x){
   vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -5103,14 +5110,23 @@ float midY(vec3 p){
   float d=max(length(p.xz)-diskR.x,0.)/2.6;
   return -.85*(magA.x*p.x+magA.z*p.z)/magA.y*exp(-d*d);
 }
-// Height of the dust surface: a rounded puffed wall, a slight dip, then flaring (Isella and Natta 2005)
-float dustH(float rho){
-  float x=rho-diskR.y;
+// Height of the dust surface: a rounded puffed wall, a slight dip, then flaring (Isella and Natta 2005).
+// Turbulence, spiral waves and a ragged rim keep it from being the same all round (Flaherty and Muzerolle 2010).
+float dustH(vec3 p){
+  float rho=max(length(p.xz),.1),az=atan(p.z,p.x),lr=log(rho);
+  vec3 wide=vec3(cos(az)*1.7+diskSeed,sin(az)*1.7,rho*.12);
+  float n1=vn(wide);
+  float x=rho-diskR.y*(.86+.3*n1);
   float round_=sqrt(clamp((x+.35)/1.3,0.,1.));
-  float ratio=.145-.012*smoothstep(.9,3.,x)+.07*smoothstep(2.,diskR.z-diskR.y,x);
-  return rho*ratio*round_*(1.-smoothstep(diskR.z-diskR.y-2.5,diskR.z-diskR.y,x)*.75);
+  float ratio=.145-.012*smoothstep(.9,3.,x)+.06*smoothstep(2.,10.,x);
+  // Features wind up into trailing spirals as the inner gas orbits faster
+  float sw=az+2.6*lr;
+  vec3 q=vec3(cos(sw)*2.6,sin(sw)*2.6+diskSeed,rho*.42);
+  float lump=.3+.85*vn(q)+.4*vn(q*2.4+7.)+.17*sin(2.*(az+3.4*lr)+diskSeed+3.*n1);
+  float edge=diskR.z*(.72+.3*vn(wide*2.1+9.));
+  return rho*ratio*round_*lump*(.72+.55*n1)*(1.-smoothstep(edge-9.,edge,rho));
 }
-float above(vec3 p){return abs(p.y-midY(p))-dustH(length(p.xz));}
+float above(vec3 p){return abs(p.y-midY(p))-dustH(p);}
 // Disk matter along the sight line, up to the star. Returns colour and opacity, and where it becomes solid.
 vec4 diskRay(vec3 ro,vec3 rd,float tEnd,float jit,out float tSolid){
   vec3 sum=vec3(0.);
@@ -5120,13 +5136,13 @@ vec4 diskRay(vec3 ro,vec3 rd,float tEnd,float jit,out float tSolid){
   float t=max(-B-sqrt(D),0.),end=min(-B+sqrt(D),tEnd);
   t+=jit*.05;
   float last=0.;
-  for(int i=0;i<220;i++){
+  for(int i=0;i<300;i++){
     if(t>end||A>.985)break;
     vec3 p=ro+rd*t;
-    float rho=length(p.xz),mid=midY(p),dy=p.y-mid,H=dustH(rho),F=abs(dy)-H;
-    float dt=clamp(F*.45,.07,.7);
+    float rho=length(p.xz),mid=midY(p),dy=p.y-mid,H=dustH(p),F=abs(dy)-H;
+    float dt=clamp(F*.35,.065,.5);
     // Thin, mostly clear gas between the field and the dust wall
-    if(last*dy<0.&&rho>diskR.x&&rho<diskR.y+.3){
+    if(last*dy<0.&&rho>diskR.x&&rho<diskR.y*1.18){
       float az=atan(p.z,p.x);
       float swirl=vn(vec3(cos(az+rho*.9)*4.,sin(az+rho*.9)*4.,rho*2.2));
       float edge=smoothstep(diskR.x,diskR.x+.7,rho);
@@ -5135,29 +5151,60 @@ vec4 diskRay(vec3 ro,vec3 rd,float tEnd,float jit,out float tSolid){
       sum+=(1.-A)*a*col;A+=(1.-A)*a;
     }
     last=dy;
-    if(rho<diskR.z&&F<.08&&H>.01){
-      float dens=smoothstep(.08,-.14,F);
-      float a=(1.-exp(-7.*dens*dt))*(1.-smoothstep(diskR.z-4.,diskR.z,rho));
+    if(rho<diskR.z&&F<.3&&H>.01){
+      // Loose dust lifts off the surface in wisps
+      float dens=smoothstep(.12,-.2,F+.55*(vn(p*1.7+diskSeed)-.5));
+      float a=(1.-exp(-7.*dens*dt))*(1.-smoothstep(diskR.z-8.,diskR.z-1.,rho))*smoothstep(.02,.55,H);
       // Surface slope decides how directly starlight lands
       vec2 e=vec2(.09,0.);
       vec3 n=normalize(vec3(above(p+e.xyy)-above(p-e.xyy),above(p+e.yxy)-above(p-e.yxy),above(p+e.yyx)-above(p-e.yyx))+1e-5);
       vec3 out_=normalize(p);
       float lam=max(dot(n,-out_),0.);
       // The wall shades the dip behind it
-      float shade=mix(.72,1.,smoothstep(-.025,.025,H/rho-.14));
-      if(rho<diskR.y+1.)shade=1.;
+      float shade=mix(.62,1.,smoothstep(-.06,.05,H/rho-.135));
+      shade=mix(1.,shade,smoothstep(diskR.y+.5,diskR.y+2.,rho));
       float g=.35,phase=(1.-g*g)/pow(1.+g*g-2.*g*dot(out_,-rd),1.5);
       float az=atan(p.z,p.x),lr=log(rho)*7.;
-      float clump=vn(vec3(cos(az)*3.+lr*.3,sin(az)*3.,lr))*.6+vn(vec3(cos(az+lr*.5)*9.,sin(az+lr*.5)*9.,lr*3.))*.4;
+      float clump=vn(vec3(cos(az+lr*.4)*3.+diskSeed,sin(az+lr*.4)*3.,lr))*.55+vn(vec3(cos(az+lr*.5)*9.,sin(az+lr*.5)*9.,lr*3.))*.45;
       // Scattered light never drops to zero, but the dense midplane stays dark
       float lane=mix(.3,1.,smoothstep(.1,.8,abs(dy)/H));
-      float lit=(.018+1.25*max(lam,.055)*shade)*pow(diskR.y/rho,1.7)*phase*(.55+.9*clump)*lane;
-      sum+=(1.-A)*a*diskTint*lit;A+=(1.-A)*a;
+      float lit=(.018+1.25*max(lam,.055)*shade)*pow(diskR.y/rho,1.7)*phase*(.3+1.4*clump)*lane;
+      // Grain mix varies from place to place, shifting the tone
+      vec3 tone=mix(vec3(1.12,.86,.66),vec3(.9,1.02,1.12),vn(vec3(p.xz*.33,diskSeed)));
+      sum+=(1.-A)*a*diskTint*tone*lit;A+=(1.-A)*a;
       if(A>.5&&tSolid>1e8)tSolid=t;
     }
     t+=dt;
   }
   return vec4(sum,A);
+}
+// Outflow close to its launch point: still a wide cone, narrowing only far beyond this view (Frank et al. 2014)
+float jet(vec3 ro,vec3 rd,float tEnd,float tSolid,float cover_,float jit){
+  float B=dot(ro,rd),D=B*B-dot(ro,ro)+900.;
+  if(D<=0.)return 0.;
+  float t=max(-B-sqrt(D),0.),end=min(-B+sqrt(D),tEnd),sum=0.;
+  t+=jit*.2;
+  for(int i=0;i<260;i++){
+    if(t>end)break;
+    vec3 p=ro+rd*t;
+    float h=abs(p.y),r=length(p),dt=clamp(.05*r,.1,.45);
+    float hemi=p.y>0.?1.:-1.;
+    // The flow wanders slightly as it climbs
+    vec2 q=p.xz-.045*h*vec2(cos(h*.33+diskSeed+hemi),sin(h*.33+diskSeed+hemi));
+    float rho=length(q);
+    float wCore=.3+.17*h,wRad=diskR.x*.85+.48*h,wSide=.35+.09*h;
+    if(r>1.05&&h>.25&&rho<wRad+wSide*2.5){
+      float a=atan(q.y,q.x)-h*.07;
+      float n=vn(vec3(cos(a)*2.,sin(a)*2.+hemi*9.,h*.2-rho*.25))*.7+vn(p*.9+diskSeed)*.3;
+      float knot=.25+1.5*vn(vec3(diskSeed,hemi*5.,h*.42));
+      float core=exp(-rho*rho/(wCore*wCore))*smoothstep(.8,4.,h)/(1.+.1*h)*knot*(.55+.9*n);
+      float x=(rho-wRad)/wSide;
+      float wind=exp(-x*x)*smoothstep(.25,1.8,h)*exp(-h/7.)*.2*(.4+1.3*n);
+      sum+=(core*1.1+wind)*(1.-smoothstep(17.,29.,r))*dt*(t>tSolid?1.-cover_:1.);
+    }
+    t+=dt;
+  }
+  return sum;
 }
 // Gas falling along tilted dipole field lines forms one curved sheet to each pole
 float funnel(vec3 ro,vec3 rd,float tEnd,float tSolid,float cover_,float jit){
@@ -5284,15 +5331,24 @@ void main(){
   if(diskR.x>0.){
     vec3 ro=rot*vec3(s,40.),rd=-(rot*vec3(0.,0.,1.));
     float tStar=rr<1.?40.-front:1e9,tSolid,jit=hash3(vec3(gl_FragCoord.xy,1.));
-    vec4 disk=diskRay(ro,rd,tStar,jit,tSolid);
-    // Starlight is compressed to a viewable range, so brightness here is not to scale
-    vec3 col=pow(1.-exp(-disk.rgb/max(disk.a,1e-4)*1.1),vec3(1./2.2));
-    c=mix(c,col,disk.a);
-    cover_=disk.a;
-    if(tSolid<1e8)depth=40.-tSolid;
-    float flow=funnel(ro,rd,tStar,tSolid,cover_,jit);
-    vec3 hot=mix(vec3(.95,.3,.4),vec3(1.,.82,.86),smoothstep(.5,1.8,flow));
-    c=mix(c,hot,(1.-exp(-1.5*flow))*(rr<1.?.6:1.));
+    tSolid=1e9;
+    if(showDisk>.5){
+      vec4 disk=diskRay(ro,rd,tStar,jit,tSolid);
+      // Starlight is compressed to a viewable range, so brightness here is not to scale
+      vec3 col=pow(1.-exp(-disk.rgb/max(disk.a,1e-4)*1.1),vec3(1./2.2));
+      c=mix(c,col,disk.a);
+      cover_=disk.a;
+      if(tSolid<1e8)depth=40.-tSolid;
+      float flow=funnel(ro,rd,tStar,tSolid,cover_,jit);
+      vec3 hot=mix(vec3(.95,.3,.4),vec3(1.,.82,.86),smoothstep(.5,1.8,flow));
+      c=mix(c,hot,(1.-exp(-1.5*flow))*(rr<1.?.6:1.));
+    }
+    if(showJet>.5){
+      float out_=jet(ro,rd,tStar,tSolid,cover_,jit);
+      // Red light from sulphur, oxygen and hydrogen
+      vec3 glowing=mix(vec3(.82,.24,.2),vec3(1.,.66,.58),smoothstep(.7,3.,out_));
+      c=mix(c,glowing,(1.-exp(-.42*out_))*(rr<1.?.35:1.));
+    }
   }
   float shine=0.;
   for(int i=0;i+1<ngas;i++){
@@ -5695,6 +5751,8 @@ void main(){
           ),
         );
         const disk = $("disk").checked ? cur.gas.disk : null;
+        const jets = $("jets").checked ? cur.gas.disk : null,
+          geom = disk || jets;
         const prom = $("proms").checked ? cur.gas.prom : [];
         const lines = prom;
         const n = Math.max(lines.length, 1),
@@ -5730,10 +5788,13 @@ void main(){
         gl.uniform1i(loc("ngas"), lines.length);
         gl.uniform3fv(
           loc("diskR"),
-          disk ? [disk.rm, disk.rd, disk.out] : [0, 0, 0],
+          geom ? [geom.rm, geom.rd, geom.out] : [0, 0, 0],
         );
-        gl.uniform3fv(loc("magA"), disk ? disk.axis : [0, 1, 0]);
-        gl.uniform3fv(loc("magE"), disk ? disk.side : [1, 0, 0]);
+        gl.uniform1f(loc("diskSeed"), geom ? geom.seed : 0);
+        gl.uniform1f(loc("showDisk"), disk ? 1 : 0);
+        gl.uniform1f(loc("showJet"), jets ? 1 : 0);
+        gl.uniform3fv(loc("magA"), geom ? geom.axis : [0, 1, 0]);
+        gl.uniform3fv(loc("magE"), geom ? geom.side : [1, 0, 0]);
         // Dust scatters starlight, a little redder than the star
         const lit = colAt(cur.base),
           peak = Math.max(...lit);
@@ -5752,7 +5813,8 @@ void main(){
           loc("zoom"),
           Math.max(
             loops.length ? 1.06 + cur.flare.top : 0,
-            disk ? disk.out : 0,
+            disk ? disk.out * 0.92 : 0,
+            jets ? 17 : 0,
             prom.length ? cur.gas.top * 1.04 + 0.04 : 0,
             windy ? 1.16 : 1.08,
           ) / near,
@@ -5762,7 +5824,7 @@ void main(){
           loc("ss"),
           clamp(
             Math.ceil(cur.texW / (2100 * near)) +
-              (disk || (cur.gas.sling && prom.length) ? 2 : 0),
+              (geom || (cur.gas.sling && prom.length) ? 2 : 0),
             2,
             4,
           ),
@@ -5904,7 +5966,7 @@ void main(){
           );
         if (m.gas.disk)
           list.push(
-            "Tick Disk and gas streams to see the disk and the gas falling onto the accretion spots, in the 3D preview. Zoom in to return to the star.",
+            "Tick Disk and gas streams to see the disk and the gas falling onto the accretion spots, in the 3D preview. Tick Jets to see gas thrown out from both sides. Zoom in to return to the star.",
           );
         if (m.gas.prom.length)
           list.push(
@@ -6006,6 +6068,7 @@ void main(){
             yaw = Math.atan2(-z, x) + Math.PI / 2 + turn;
           }
           $("disk").disabled = !m.gas.disk;
+          $("jets").disabled = !m.gas.disk;
           $("proms").disabled = !m.gas.prom.length;
           drawBall();
           const notes = [`Done. Seed ${seed}.`];
@@ -6270,6 +6333,7 @@ void main(){
       );
       $("loops").addEventListener("change", drawBall);
       $("proms").addEventListener("change", drawBall);
+      $("jets").addEventListener("change", drawBall);
       $("disk").addEventListener("change", () => {
         // A higher view shows the flat disk better
         if ($("disk").checked && Math.abs(pitch) < 0.4) pitch = 0.45;
