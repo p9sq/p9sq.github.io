@@ -754,6 +754,14 @@
           shape, height and brightness are estimates. Maps stay flat.
         </p>
         <p>
+          Accretion spots: a hot core inside a cooler rim (Ingleby et al. 2013),
+          bent into a bow around the magnetic pole (Romanova et al. 2004). Flare
+          ribbons: a bright leading edge with compact kernels and a cooling
+          trail. Spots on cool dwarfs have weaker filaments (Panja et al. 2020).
+          Giant and wind star previews fade softly past the edge. Glow strength
+          and width are estimates.
+        </p>
+        <p>
           Fast rotators: Roche shape and the gravity darkening model of Espinosa
           Lara and Rieutord 2011. Convective stars darken less (Lucy 1967).
         </p>
@@ -4484,10 +4492,10 @@ void main(){
           const peak = 9000 + 5000 * s.flare;
           const temp = T + Math.max(peak - T, 2000) * heat;
           // Ribbons move apart as the flare ages
-          const gap = wide * (1.2 + 3 * s.ftime);
+          const gap = wide * (1.7 + 3 * s.ftime);
           for (const k of [-1, 1]) {
             const pos = norm(site.map((x, i) => x + k * gap * across[i]));
-            add(pos, len, 4, temp, 0, along, wide);
+            add(pos, len, 4, temp, k, along, wide);
           }
           // Arcade of loops joins the two ribbons. Big flares also throw out a rising filament.
           const loops = [];
@@ -4534,8 +4542,28 @@ void main(){
           // Funnel flows land near the magnetic poles, which are tilted from the spin axis
           const lon = r() * 6.28,
             lat = 1.05 + 0.3 * r();
-          add(unit(lat, lon), 0.14, 1, Math.max(8500, T + 2000));
-          add(unit(-lat, lon + Math.PI), 0.11, 1, Math.max(8500, T + 2000));
+          // Dense columns heat a small core, thin gas heats a wider area less (Ingleby et al. 2013)
+          for (const [k, rad] of [
+            [1, 0.19],
+            [-1, 0.15],
+          ]) {
+            const phi = lon + (k < 0 ? Math.PI : 0),
+              y = k * lat;
+            // The bow points from the magnetic pole toward the equator (shape from Romanova et al. 2004)
+            const bend = [
+              k * Math.sin(y) * Math.cos(phi),
+              -k * Math.cos(y),
+              -k * Math.sin(y) * Math.sin(phi),
+            ];
+            add(
+              unit(y, phi),
+              rad,
+              5,
+              Math.max(9000, T + 3500),
+              Math.max(5600, T + 1300),
+              bend,
+            );
+          }
         }
         if (type === "ap") {
           const lon = r() * 6.28,
@@ -4708,13 +4736,17 @@ vec2 sampleAt(vec2 fc){
       vec3 q=p*granF+off;
       q+=.3*vec3(gn(q*.7),gn(q*.7+5.),gn(q*.7+9.));
       q+=.11*vec3(gn(q*2.4),gn(q*2.4+5.),gn(q*2.4+9.));
-      T*=1.+granCon*1.8*cells(q)*vis;
+      // Swollen stars show the small cells as faint structure inside the large ones
+      T*=1.+granCon*1.8*cells(q)*vis*(1.-.65*giant);
     }
   }
   if(giant>0.){
-    vec3 q=p*2.2+off;
-    q+=.55*vec3(fbm(q),fbm(q+11.),fbm(q+23.));
-    T*=1.+giant*(.11*cells(q)+.09*fbm(q*2.3));
+    vec3 q=p*1.7+off;
+    q+=.75*vec3(fbm(q),fbm(q+11.),fbm(q+23.));
+    float big=.2*fbm(q*1.1)+.055*cells(q*1.25);
+    float mid=.085*fbm(q*3.+vec3(fbm(q*2.)));
+    float fine=.035*fbm(q*8.)*smoothstep(3.,8.,1./(8.*px));
+    T*=1.+giant*(big+mid+fine);
   }
   if(wind>0.)T*=1.+wind*2.*fbm(p*7.+off+fbm(p*3.+off));
   // Dipole-like g-mode pattern (l=2, m=1)
@@ -4725,7 +4757,7 @@ vec2 sampleAt(vec2 fc){
     float d=length(p-a.xyz),r=a.w;
     int kind=int(b.x+.5);
     if(i==nstar)T=spotT;
-    if(d>r*(kind==0?3.5:kind==5?2.4:1.5))continue;
+    if(d>r*(kind==0?5.5:kind==4?2.6:kind==5?2.:1.5))continue;
     float soft=max(px,r*.06);
     vec3 rel=p-a.xyz;
     vec4 shape=texelFetch(spot,ivec2(2,i),0);
@@ -4748,10 +4780,17 @@ vec2 sampleAt(vec2 fc){
     float dd=d*(1.+rag*gn(p*(2.5/r)+off)+.02*detail*gn(dir*14.+off));
     dir+=.04*gn(p*(6./r)+off);
     if(kind==0){
+      // Real outlines have lobes, not clean circles
+      dd*=1.+.38*gn(p*(1.4/r)+off+4.);
       float pen=1.-smoothstep(r-soft,r+soft,dd);
-      float um=1.-smoothstep(r*shape.w-soft,r*shape.w+soft,dd);
+      // Umbrae sit off centre and often split inside one penumbra
+      float du=dd*max(.2,1.+1.1*gn(p*(2.3/r)+off+9.)+.45*gn(p*(5./r)+off));
+      du+=.22*r*gn(p*(1.1/r)+off+17.);
+      float um=(1.-smoothstep(r*shape.w-soft,r*shape.w+soft,du))*(1.-smoothstep(r*.72,r*.95,dd))*step(shape.w,.99);
+      um=max(um,step(.99,shape.w)*pen);
       float thin=clamp(min(r/.035,r/px/40.),1.,3.);
-      float fil=1.+detail*(.017*gn(dir*14.*thin+vec3(rho*2.)+off)+.008*gn(dir*25.*thin+vec3(rho*4.)));
+      float fine=mix(.3,1.,smoothstep(3600.,5200.,base));
+      float fil=1.+fine*detail*(.017*gn(dir*14.*thin+vec3(rho*2.)+off)+.008*gn(dir*25.*thin+vec3(rho*4.)));
       float t=mix(T,b.z*fil,pen);
       if(um>0.){
         // Umbra: darkest core, patchy field, light bridges and bright dots. 0 is umbra, 1 is penumbra.
@@ -4763,13 +4802,13 @@ vec2 sampleAt(vec2 fc){
           // Only large spots carry a light bridge
           f+=(.3+.12*gn(p*(30./r)))*(1.-smoothstep(.02,.08,line))*smoothstep(30.,60.,r/px)*smoothstep(.022,.04,r);
         }
-        f+=.35*smoothstep(.25,.6,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
+        f+=.35*fine*smoothstep(.25,.6,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
         t=mix(t,b.y+(b.z-b.y)*clamp(f,-.18,.8),um);
       }
       spotT=min(spotT,t);
       covered=max(covered,pen);
       // Faculae surround active regions
-      fac=max(fac,(1.-smoothstep(r*1.4,r*3.3,dd))*smoothstep(0.,.4,gn(p*(5./r)+2.)+.1));
+      fac=max(fac,(1.-smoothstep(r*1.6,r*5.,dd))*smoothstep(-.12,.3,gn(p*(3./r)+2.)+.7*gn(p*(13./r)+off)));
     }else if(kind==1){
       T=mix(T,b.y,1.-smoothstep(r*.55,r*1.25,dd));
     }else if(kind==2){
@@ -4780,13 +4819,34 @@ vec2 sampleAt(vec2 fc){
       float al=dot(v,cut.xyz);
       vec3 side=normalize(cross(a.xyz,cut.xyz));
       // Ragged, curved ribbon with bright knots at the loop footpoints
-      float ac=dot(v,side)+cut.w*(1.4*gn(p*(3./r)+off)+.6*(al/r)*(al/r));
+      float ac=dot(v,side)+cut.w*(.9*gn(p*(3./r)+off)+.6*(al/r)*(al/r));
       float w=max(cut.w*(1.+.6*gn(p*(9./r)+3.)),px*.8);
+      // Ribbons spread outward: the front is newly heated, the gas behind it cools
+      float out_=-b.z*ac/w;
+      float ends=1.-smoothstep(.65,1.2,abs(al/r));
+      float front=(out_>0.?1.-smoothstep(.45,.9,out_):1.-smoothstep(.05,.55,-out_))*ends;
+      float tail=(out_<0.?1.-smoothstep(.3,1.6,-out_):0.)*ends;
+      float kern=smoothstep(.15,.55,gn(p*(13./r)+7.))*(1.-smoothstep(.2,.7,abs(out_-.25)));
+      T=mix(T,T+(b.y-T)*.38,max(tail,0.));
+      T=mix(T,b.y*(.88+.14*gn(p*(30./r))+.24*kern),front);
+      // Backwarming heats a faint rim around the ribbon
       float e=length(vec2(al/r,ac/w));
-      float m=1.-smoothstep(.6,1.3,e);
-      float knot=.82+.3*smoothstep(-.2,.5,gn(p*(14./r)+7.));
-      T=mix(T,b.y*knot,m);
-      T*=1.+.025*(1.-smoothstep(.8,1.8,e))*(1.-m);
+      T*=1.+.03*(1.-smoothstep(.9,2.2,e))*(1.-front);
+    }else if(kind==5){
+      vec3 axis=normalize(shape.xyz-a.xyz*dot(shape.xyz,a.xyz));
+      vec3 v=(p-a.xyz)/r;
+      float x=dot(v,axis),y=dot(v,cross(a.xyz,axis));
+      x+=.22*gn(p*(3./r)+off)+.08*gn(p*(11./r));
+      y+=.22*gn(p*(3./r)+off+5.)+.08*gn(p*(11./r)+5.);
+      // Distance to an arc around the magnetic pole
+      float ang=atan(y,x),over=max(abs(ang)-1.5,0.);
+      float arc=length(vec2(length(vec2(x,y))-.55,over*.55));
+      float wid=.2*(1.-.45*smoothstep(.3,1.5,abs(ang)));
+      float halo=1.-smoothstep(wid*.6,wid*3.2,arc);
+      float core=1.-smoothstep(wid*.35,wid*1.15,arc);
+      float clump=.9+.35*fbm(p*(10./r)+off);
+      T=mix(T,b.z*(.94+.2*fbm(p*(7./r))),halo*.92);
+      T=mix(T,b.y*clump,core);
     }else{
       vec4 cut=texelFetch(spot,ivec2(2,i),0);
       float m=(1.-smoothstep(r-soft,r+soft,d))*smoothstep(cut.w-soft,cut.w+soft,length(p-cut.xyz));
@@ -4832,6 +4892,7 @@ precision highp float;
 uniform highp sampler2D t; uniform sampler2D pic; uniform vec3 picMean; uniform vec2 res; uniform mat3 rot; uniform float q,u,limb,norm,expo;
 uniform vec3 tint;
 uniform float zoom, ld, base, tlo, thi;
+uniform float fuzz, reach;
 uniform int mode, ss;
 uniform int npt;
 uniform vec4 pts[104];
@@ -4869,7 +4930,7 @@ vec3 surface(vec2 s){
   vec3 wl=vec3(610e-9,550e-9,465e-9),c;
   float top=T*pow(.75*((limb>.5?mu:.6667)+.6667),.25);
   for(int i=0;i<3;i++)c[i]=planck(top,wl[i])/planck(5772.,wl[i]);
-  c*=1.+tx.b*.25*(1.-mu)*limb;
+  c*=1.+tx.b*.42*(1.-mu)*(1.-.5*mu)*limb;
   c*=tint*norm*expo;
   if(ld>.5){
     vec3 cloud=pow(textureLod(pic,uv,0.).rgb,vec3(2.2));
@@ -4887,6 +4948,21 @@ void main(){
   vec3 c=vec3(0.);
   // Large textures need more samples per pixel to avoid speckle
   for(int j=0;j<ss*ss;j++)c+=surface(s+((vec2(j%ss,j/ss)+.5)/float(ss)-.5)*2.*zoom/res.x)/float(ss*ss);
+  // Thin outer layers glow faintly past the edge, unevenly around the limb
+  if(fuzz>0.&&u==0.){
+    // Closest approach of the sight line, so the glow follows a flattened outline
+    vec3 k=vec3(1.,1./q,1.),a=rot*vec3(s,3.)*k,d=rot*vec3(0.,0.,-1.)*k;
+    vec3 near_=a-d*dot(a,d)/dot(d,d);
+    float out_=length(near_)-1.;
+    if(out_>-1./res.x){
+      vec3 w=normalize(near_);
+      float wob=sin(dot(w,vec3(7.1,3.3,5.2)))+sin(dot(w,vec3(-4.7,9.8,2.9)))*.7+sin(dot(w,vec3(13.,-6.,11.)))*.45;
+      vec3 rim=w*.97/k;
+      vec3 edge=pow(surface((transpose(rot)*rim).xy),vec3(2.2));
+      vec3 lin=pow(c,vec3(2.2))+edge*fuzz*exp(-max(out_,0.)/(reach*(1.+.22*wob)))*smoothstep(-1./res.x,3./res.x,out_);
+      c=pow(min(lin,vec3(1.)),vec3(1./2.2));
+    }
+  }
   // Points arrive in view space, so z decides what the star hides
   float rr=dot(s,s),front=rr<1.?sqrt(1.-rr):-9.,glow=0.,halo=0.;
   for(int i=0;i+1<npt;i++){
@@ -5276,9 +5352,16 @@ void main(){
         gl.uniform4fv(loc("pts"), pts);
         gl.uniform1i(loc("npt"), loops.length);
         const near = +$("zoom").value;
+        const windy = cur.s.type === "wind";
+        gl.uniform1f(loc("fuzz"), windy ? 0.42 : cur.giant * 0.35);
+        gl.uniform1f(loc("reach"), windy ? 0.035 : 0.012);
         gl.uniform1f(
           loc("zoom"),
-          (loops.length ? Math.max(1.08, 1.06 + cur.flare.top) : 1.08) / near,
+          (loops.length
+            ? Math.max(1.08, 1.06 + cur.flare.top)
+            : windy
+              ? 1.16
+              : 1.08) / near,
         );
         gl.uniform1i(
           loc("ss"),
@@ -5361,7 +5444,7 @@ void main(){
           );
         if (m.giant > 0)
           list.push(
-            "The large blotches are giant convection cells. Swollen stars have only a few across each side.",
+            "The large blotches are giant convection cells. Swollen stars have only a few across each side, with smaller cells inside them.",
           );
         if (spots.length)
           list.push(
@@ -5373,11 +5456,11 @@ void main(){
           );
         if (m.flare)
           list.push(
-            `The ${tone(m.flare.temp > 7500 ? "blue-white" : "warm")} ragged streaks are flare ribbons. Energy from snapping magnetic field lines heats the surface where the flare loops touch down.`,
+            `The ${tone(m.flare.temp > 7500 ? "blue-white" : "warm")} ragged streaks are flare ribbons. Energy from snapping magnetic field lines heats the surface where the flare loops touch down. The outer edge is newest and hottest.`,
           );
         if (type === "ttauri")
           list.push(
-            `The ${tone("blue-white")} oval patches near the poles are accretion spots. The magnetic field funnels gas from the surrounding disk onto the star, and the impact heats these areas.`,
+            `The ${tone("blue-white")} curved patches near the poles are accretion spots. The magnetic field funnels gas from the disk onto the star. The densest gas heats a small bright core, and thinner gas warms a wider rim.`,
           );
         if (type === "ap")
           list.push(
