@@ -5425,6 +5425,10 @@ void main(){
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       }
 
+      // The preview renders off screen, then reaches the page through a plain 2D canvas
+      const ballCv = document.createElement("canvas");
+      ballCv.width = ballCv.height = 720;
+      let ballCtx;
       let mapGl,
         ball,
         spotTex,
@@ -5684,29 +5688,21 @@ void main(){
 
       let yaw = Math.PI / 2,
         pitch = 0.25;
-      let queued = false,
-        sharpen = 0;
+      let queued = false;
 
-      // Mouse events outpace the GPU, so draw one rough frame per screen refresh and sharpen after a pause
+      // Mouse events outpace the GPU, so draw at most once per screen refresh
       function redraw() {
-        clearTimeout(sharpen);
-        sharpen = setTimeout(drawBall, 220);
         if (queued) return;
         queued = true;
         requestAnimationFrame(() => {
           queued = false;
-          drawBall(true);
+          drawBall();
         });
       }
 
-      function drawBall(draft) {
+      function drawBall() {
         if (!cur) return;
         const { gl, loc } = ball;
-        // Event listeners pass an event here, so only an exact true means rough
-        const rough = draft === true,
-          size = rough ? 420 : 720;
-        if (gl.canvas.width !== size) gl.canvas.width = gl.canvas.height = size;
-        gl.viewport(0, 0, size, size);
         const cy = Math.cos(yaw),
           sy = Math.sin(yaw),
           cp = Math.cos(pitch),
@@ -5845,16 +5841,16 @@ void main(){
         // A star shrunk by a wide view needs more samples
         gl.uniform1i(
           loc("ss"),
-          rough
-            ? 1
-            : clamp(
-                Math.ceil(cur.texW / (2100 * near)) +
-                  (geom || (cur.gas.sling && prom.length) ? 2 : 0),
-                2,
-                4,
-              ),
+          clamp(
+            Math.ceil(cur.texW / (2100 * near)) +
+              (geom || (cur.gas.sling && prom.length) ? 2 : 0),
+            2,
+            4,
+          ),
         );
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const view = $("ball");
+        ballCtx.drawImage(ballCv, 0, 0);
       }
 
       function showValues(m) {
@@ -6411,7 +6407,12 @@ void main(){
           await frame();
           await frame();
           mapGl = setup(glCv, FS);
-          ball = setup($("ball"), BALL);
+          ball = setup(ballCv, BALL);
+          // Keeping this copy in main memory avoids Intel and Firefox box glitches on the shared GPU surface
+          ballCtx = $("ball").getContext("2d", {
+            alpha: false,
+            willReadFrequently: true,
+          });
           const { gl, loc } = mapGl;
           floatTex(gl, 0, LUTN, 1, lut);
           floatTex(gl, 1, 3, 1, new Float32Array(12));
