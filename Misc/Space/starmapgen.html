@@ -4549,16 +4549,16 @@ void main(){
                 (v, i) =>
                   stretch * (v * Math.cos(turn) + north[i] * Math.sin(turn)),
               );
-              // Pores have no penumbra and stay warmer than a full umbra
-              const warm = (umbra + pen) / 2;
+              // Real pores stay small. Anything larger grows a penumbra
+              const grown = mature || rad > 0.014;
               add(
                 pos,
                 rad,
                 0,
-                mature ? umbra : warm,
-                mature ? pen : warm,
+                umbra,
+                pen,
                 axis,
-                mature ? between(0.37, 0.46) : 1,
+                grown ? between(0.37, 0.46) : 1,
                 between(0.14, 0.32),
               );
               left -= Math.PI * rad * rad;
@@ -4986,16 +4986,19 @@ vec2 sampleAt(vec2 fc){
       float t=mix(T,b.z*fil*local,pen);
       if(um>0.){
         // Umbra: darkest core, patchy field, light bridges and bright dots. 0 is umbra, 1 is penumbra.
+        float pore=step(.99,shape.w);
         float f=-.14+.3*smoothstep(.08,.5,dd/r)+.45*fbm(p*(6./r)+off);
+        // A pore is all umbra, so it needs its own dark core, warmer rim and mottling
+        if(pore>0.) f=.1+.6*smoothstep(.15,1.05,dd/r)+.6*fbm(p*(2.8/r)+off)+.3*gn(p*(6./r)+off);
         vec3 h=h33(a.xyz*57.);
-        if(h.x<.3){
+        if(h.x<.3&&pore<1.){
           vec3 cutDir=normalize(cross(a.xyz,h-.5));
           float line=abs(dot(v0,cutDir)+(h.y-.5)*.3+.1*gn(p*(7./r)+off));
           // Only large spots carry a light bridge
           f+=(.3+.12*gn(p*(30./r)))*(1.-smoothstep(.02,.08,line))*smoothstep(30.,60.,r/px)*smoothstep(.022,.04,r);
         }
-        f+=.42*fine*smoothstep(.2,.55,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
-        t=mix(t,(b.y+(b.z-b.y)*clamp(f,-.18,.8))*local,um);
+        f+=(1.-pore)*.42*fine*smoothstep(.2,.55,gn(p*(24./r)+off))*smoothstep(35.,80.,r/px);
+        t=mix(t,(b.y+(b.z-b.y)*clamp(f,-.18,mix(.8,1.05,pore)))*local,um);
       }
       spotT=min(spotT,t);
       covered=max(covered,pen);
@@ -5229,7 +5232,7 @@ float funnel(vec3 ro,vec3 rd,float tEnd,float tSolid,float cover_,float jit){
         if(abs(across)<2.2){
           // Strands follow the field, clumps ride along them
           float strand=vn(vec3(phi*10.,L*2.5,hemi*3.));
-          float clump=vn(vec3(phi*5.,acos(cm*hemi)*9.,L*2.+hemi*7.));
+          float clump=vn(vec3(phi*5.,acos(clamp(cm*hemi,-1.,1.))*9.,L*2.+hemi*7.));
           float dens=exp(-shell*shell-across*across)*(.08+2.2*strand*strand)*(.45+1.1*clump);
           // Narrowing flow grows denser and hotter near the star
           sum+=dens*(.22+1.6/(r*r))*dt*(t>tSolid?1.-cover_:1.);
@@ -5681,9 +5684,29 @@ void main(){
 
       let yaw = Math.PI / 2,
         pitch = 0.25;
-      function drawBall() {
+      let queued = false,
+        sharpen = 0;
+
+      // Mouse events outpace the GPU, so draw one rough frame per screen refresh and sharpen after a pause
+      function redraw() {
+        clearTimeout(sharpen);
+        sharpen = setTimeout(drawBall, 220);
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => {
+          queued = false;
+          drawBall(true);
+        });
+      }
+
+      function drawBall(draft) {
         if (!cur) return;
         const { gl, loc } = ball;
+        // Event listeners pass an event here, so only an exact true means rough
+        const rough = draft === true,
+          size = rough ? 420 : 720;
+        if (gl.canvas.width !== size) gl.canvas.width = gl.canvas.height = size;
+        gl.viewport(0, 0, size, size);
         const cy = Math.cos(yaw),
           sy = Math.sin(yaw),
           cp = Math.cos(pitch),
@@ -5822,12 +5845,14 @@ void main(){
         // A star shrunk by a wide view needs more samples
         gl.uniform1i(
           loc("ss"),
-          clamp(
-            Math.ceil(cur.texW / (2100 * near)) +
-              (geom || (cur.gas.sling && prom.length) ? 2 : 0),
-            2,
-            4,
-          ),
+          rough
+            ? 1
+            : clamp(
+                Math.ceil(cur.texW / (2100 * near)) +
+                  (geom || (cur.gas.sling && prom.length) ? 2 : 0),
+                2,
+                4,
+              ),
         );
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -6321,13 +6346,13 @@ void main(){
         generate();
       });
       $("limb").addEventListener("change", drawBall);
-      $("zoom").addEventListener("input", drawBall);
+      $("zoom").addEventListener("input", redraw);
       $("ball").addEventListener(
         "wheel",
         (e) => {
           e.preventDefault();
           $("zoom").value = +$("zoom").value + (e.deltaY < 0 ? 0.5 : -0.5);
-          drawBall();
+          redraw();
         },
         { passive: false },
       );
@@ -6374,7 +6399,7 @@ void main(){
         yaw -= (e.clientX - drag[0]) * step;
         pitch = clamp(pitch + (e.clientY - drag[1]) * step, -1.55, 1.55);
         drag = [e.clientX, e.clientY];
-        drawBall();
+        redraw();
       });
 
       async function start() {
